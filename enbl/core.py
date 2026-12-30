@@ -1,0 +1,51 @@
+"""C++ 코어(enbl_core) 호출."""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from enbl import EnblError
+
+DEFAULT_CORE = (
+    Path(__file__).resolve().parent.parent / "build/Release/enbl_core.exe"
+)
+
+
+def _run(arguments, text):
+    core = Path(os.environ.get("ENBL_CORE", DEFAULT_CORE))
+    if not core.is_file():
+        raise EnblError(f"C++ 코어가 없습니다: {core}\n먼저 build.ps1을 실행하세요.")
+    result = subprocess.run(
+        [str(core), *arguments], input=text, capture_output=True
+    )
+    message = result.stderr.decode("utf-8", errors="replace").strip()
+    if result.returncode != 0:
+        raise EnblError(message or f"코어 종료 코드 {result.returncode}")
+    if message:
+        print(f"경고: {message}", file=sys.stderr)
+    return result.stdout.decode("utf-8", errors="replace")
+
+
+def scan(roots):
+    text = "\n".join(str(root) for root in roots)
+    output = _run(["scan"], text.encode("utf-8"))
+    return [json.loads(line) for line in output.split("\n") if line.strip()]
+
+
+def parse(path):
+    try:
+        content = Path(path).read_bytes()
+    except OSError as error:
+        raise EnblError(f"파일을 읽을 수 없습니다: {error}") from error
+    try:
+        return json.loads(_run(["parse"], content))
+    except EnblError as error:
+        raise EnblError(f"{path}: {error}") from error
+
+
+def call_workbench(port, function, parameters):
+    request = {**parameters, "APIFunc": function}
+    text = json.dumps(request, ensure_ascii=False).encode("utf-8")
+    return json.loads(_run(["wb-call", str(port)], text))

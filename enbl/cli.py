@@ -1,0 +1,214 @@
+"""EnBL 명령줄 화면."""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from enbl import EnblError, blender, core, library
+
+TEXT_ASSETS = {".et", ".emat", ".conf", ".layer", ".ent"}
+
+
+def _print_json(value):
+    print(json.dumps(value, ensure_ascii=False, indent=2))
+
+
+def _scan_library():
+    roots = library.load_roots()
+    if not roots:
+        raise EnblError("등록된 폴더가 없습니다. 먼저: python -m enbl add 폴더")
+    return core.scan(roots)
+
+
+def _add(args):
+    print(f"등록: {library.add_root(args.folder)}")
+
+
+def _remove(args):
+    print(f"등록 해제: {library.remove_root(args.folder)} (파일은 그대로 있음)")
+
+
+def _roots(args):
+    for root in library.load_roots():
+        print(root)
+
+
+def _list(args):
+    word = (args.search or "").lower()
+    assets = [
+        asset for asset in _scan_library()
+        if (not args.source or asset["source"] == args.source)
+        and (not args.kind or asset["kind"] == args.kind)
+        and word in asset["path"].lower()
+    ]
+    if args.json:
+        _print_json(assets)
+        return
+    for asset in assets:
+        print(f"{asset['source']:<9} {asset['kind']:<9} {asset['path']}")
+        if asset["error"]:
+            print(f"경고: {asset['path']}: {asset['error']}", file=sys.stderr)
+    print(f"총 {len(assets)}개")
+
+
+def _print_tree(nodes, depth=0):
+    for node in nodes:
+        text = " ".join([node["type"], *node["values"]])
+        if node["parent"]:
+            text += f" : {node['parent']}"
+        print("  " * depth + text)
+        _print_tree(node.get("children", []), depth + 1)
+
+
+def _find_references(path):
+    """에셋의 참조를 찾고, 등록한 폴더 안에 있으면 실제 경로를 붙인다."""
+    roots = [path.parent, *library.load_roots()]
+    assets = core.scan(roots)
+    own = next(a for a in assets if Path(a["path"]) == path)
+    by_guid = {}
+    for asset in assets:
+        by_guid.setdefault(asset["guid"].upper(), []).append(asset["path"])
+
+    # 애드온을 복사하면 GUID도 같아지므로 가장 가까운 폴더의 파일을 고른다.
+    def closeness(candidate):
+        shared = 0
+        for left, right in zip(Path(candidate).parts, path.parts):
+            if left != right:
+                break
+            shared += 1
+        return shared
+
+    return [
+        {
+            "name": name,
+            "path": max(by_guid.get(name[1:17].upper(), []),
+                        key=closeness, default=None),
+        }
+        for name in own["references"]
+    ]
+
+
+def _info(args):
+    path = Path(args.asset).resolve()
+    if not path.is_file():
+        raise EnblError(f"파일이 없습니다: {path}")
+    suffix = path.suffix.lower()
+
+    if suffix == ".blend":
+        info = blender.inspect(path)
+        if args.json:
+            _print_json(info)
+            return
+        print(f"Scene: {info['scene']}")
+        for item in info["objects"]:
+            line = f"  {item['type']:<9} {item['name']}"
+            if item["type"] == "MESH":
+                materials = ", ".join(item["materials"]) or "없음"
+                line += (f"  정점 {item['vertices']}, 삼각형 "
+                         f"{item['triangles']}, 머티리얼: {materials}")
+            print(line)
+        print(f"Texture: {', '.join(info['images']) or '없음'}")
+        _print_warnings(info)
+    elif suffix in TEXT_ASSETS:
+        tree = core.parse(path)
+        references = _find_references(path)
+        if args.json:
+            _print_json({"tree": tree, "references": references})
+            return
+        _print_tree(tree)
+        print("\n참조:")
+        for reference in references:
+            place = reference["path"] or "등록한 폴더에 없음"
+            print(f"  {reference['name']}\n    -> {place}")
+    else:
+        raise EnblError(f"아직 내용을 읽을 수 없는 형식입니다: {suffix}")
+
+
+def _print_warnings(info):
+    for warning in info["warnings"]:
+        print(f"경고: {warning}", file=sys.stderr)
+
+
+def _export(args):
+    source = Path(args.blend).resolve()
+    if source.suffix.lower() != ".blend" or not source.is_file():
+        raise EnblError(f".blend 파일이 아닙니다: {source}")
+    info = blender.export(source, args.output, args.force)
+    if args.output.lower().endswith(".fbx"):
+        _print_warnings(info)
+    print(f"완료: {Path(args.output).resolve()}")
+
+
+def _workbench(args):
+    try:
+        parameters = json.loads(args.parameters)
+    except ValueError as error:
+        raise EnblError(f"JSON이 잘못되었습니다: {error}") from error
+    if not isinstance(parameters, dict):
+        raise EnblError("파라미터는 JSON 객체여야 합니다.")
+    response = core.call_workbench(args.port, args.function, parameters)
+    print(f"{response['error_code']}\n{response['payload']}")
+
+
+def _build_parser():
+    parser = argparse.ArgumentParser(
+        prog="enbl", description="Blender와 Enfusion 에셋을 함께 다룹니다."
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    add = commands.add_parser("add", help="에셋 폴더 등록")
+    add.add_argument("folder")
+    add.set_defaults(run=_add)
+
+    remove = commands.add_parser("remove", help="폴더 등록 해제")
+    remove.add_argument("folder")
+    remove.set_defaults(run=_remove)
+
+    roots = commands.add_parser("roots", help="등록한 폴더 보기")
+    roots.set_defaults(run=_roots)
+
+    listing = commands.add_parser("list", help="에셋 목록과 검색")
+    listing.add_argument("search", nargs="?", help="경로에 포함된 단어")
+    listing.add_argument(
+        "--source", choices=["enfusion", "blender", "exchange"]
+    )
+    listing.add_argument("--kind", choices=[
+        "prefab", "material", "config", "layer", "world", "model",
+        "texture", "scene",
+    ])
+    listing.add_argument("--json", action="store_true")
+    listing.set_defaults(run=_list)
+
+    info = commands.add_parser("info", help="에셋 내용과 참조 보기")
+    info.add_argument("asset")
+    info.add_argument("--json", action="store_true")
+    info.set_defaults(run=_info)
+
+    export = commands.add_parser("export", help=".blend를 FBX/GLB로 변환")
+    export.add_argument("blend")
+    export.add_argument("output", help=".fbx(Enfusion용) 또는 .glb")
+    export.add_argument("--force", action="store_true", help="덮어쓰기")
+    export.set_defaults(run=_export)
+
+    workbench = commands.add_parser("wb", help="실행 중인 Workbench 호출")
+    workbench.add_argument(
+        "function", nargs="?", default="IsWorkbenchRunning"
+    )
+    workbench.add_argument("parameters", nargs="?", default="{}",
+                           help="JSON 객체")
+    workbench.add_argument("--port", type=int, default=5775)
+    workbench.set_defaults(run=_workbench)
+    return parser
+
+
+def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")
+    args = _build_parser().parse_args(argv)
+    try:
+        args.run(args)
+    except EnblError as error:
+        print(f"오류: {error}", file=sys.stderr)
+        return 1
+    return 0

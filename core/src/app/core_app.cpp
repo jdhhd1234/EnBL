@@ -1,0 +1,86 @@
+#include "app/core_app.hpp"
+#include "enfusion/text_parser.hpp"
+#include "json/json_writer.hpp"
+#include "net/workbench_client.hpp"
+#include "scan/asset_scanner.hpp"
+
+#include <filesystem>
+#include <iostream>
+#include <iterator>
+#include <stdexcept>
+
+int CoreApp::run(const std::vector<std::string>& arguments)
+{
+    if (arguments.size() == 1 && arguments[0] == "scan")
+    {
+        scan();
+        return 0;
+    }
+    if (arguments.size() == 1 && arguments[0] == "parse")
+    {
+        parse();
+        return 0;
+    }
+    if (arguments.size() == 2 && arguments[0] == "wb-call")
+    {
+        callWorkbench(arguments[1]);
+        return 0;
+    }
+    std::cerr << "usage: enbl_core scan | parse | wb-call PORT (input: stdin)\n";
+    return 2;
+}
+
+void CoreApp::scan()
+{
+    std::vector<std::filesystem::path> roots;
+    std::string line;
+    while (std::getline(std::cin, line))
+    {
+        if (!line.empty())
+        {
+            roots.emplace_back(std::u8string(line.begin(), line.end()));
+        }
+    }
+
+    AssetScanner scanner;
+    for (const AssetRecord& record : scanner.scan(roots))
+    {
+        std::cout << scanner.toJson(record) << '\n';
+    }
+    for (const std::string& warning : scanner.getWarnings())
+    {
+        std::cerr << warning << '\n';
+    }
+}
+
+void CoreApp::parse()
+{
+    const std::string source = readInput();
+    EnfTextParser parser;
+    std::cout << parser.toJson(parser.parse(source)) << '\n';
+}
+
+void CoreApp::callWorkbench(const std::string& portText)
+{
+    const int port = std::stoi(portText);
+    if (port < 1 || port > 65535)
+    {
+        throw std::runtime_error("port must be 1-65535");
+    }
+
+    WorkbenchClient client(static_cast<std::uint16_t>(port));
+    const WorkbenchResponse response = client.call(readInput());
+
+    const JsonWriter json;
+    std::string out = "{\"error_code\":";
+    json.appendString(out, response.errorCode);
+    out += ",\"payload\":";
+    json.appendString(out, response.payload);
+    out += '}';
+    std::cout << out << '\n';
+}
+
+std::string CoreApp::readInput() const
+{
+    return std::string(std::istreambuf_iterator<char>(std::cin), std::istreambuf_iterator<char>());
+}
