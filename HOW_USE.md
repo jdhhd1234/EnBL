@@ -192,3 +192,156 @@ $env:ENBL_BLENDER = "D:\Blender\blender.exe"   # 현재 PowerShell 창에만 적
 python -m pip install pytest   # 처음 한 번
 python -m pytest
 ```
+
+## 8. 실제 실행 결과
+
+2026-12-31, Arma Reforger Workbench의 `addons` 폴더 하나를 등록하고 실행한 결과입니다.
+
+```powershell
+python -m enbl list
+```
+
+에셋 **113개**를 찾았습니다. 읽기 오류는 없었고, 113개 모두 `info`가 쓰는 파서로 문제없이 파싱됐습니다.
+
+| 종류 | 확장자 | 개수 |
+|---|---|---|
+| `material` | `.emat` | 36 |
+| `config` | `.conf` | 33 |
+| `prefab` | `.et` | 20 |
+| `world` | `.ent` | 12 |
+| `layer` | `.layer` | 12 |
+
+| 애드온 | 개수 |
+|---|---|
+| AirportRecapture | 2 |
+| Doodirtis | 3 |
+| Firefight60 | 18 |
+| MCPTestStory | 4 |
+| MagicTest | 4 |
+| MovieCalib | 48 |
+| PsyConvoy | 10 |
+| Test | 10 |
+| TestMovie | 2 |
+| ZeroHour | 12 |
+
+<details>
+<summary>전체 출력 보기 (앞쪽 공통 경로는 <code>&lt;addons&gt;</code>로 줄임)</summary>
+
+```text
+enfusion  world     <addons>/AirportRecapture/Worlds/AR_Airport.ent
+enfusion  layer     <addons>/AirportRecapture/Worlds/AR_Airport_Layers/default.layer
+enfusion  prefab    <addons>/Doodirtis/Prefabs/Doodritis/DOOD_Ep1Director.et
+enfusion  world     <addons>/Doodirtis/Worlds/Doodritis_Ep1.ent
+enfusion  layer     <addons>/Doodirtis/Worlds/Doodritis_Ep1_Layers/default.layer
+enfusion  config    <addons>/Firefight60/Configs/Story/A1.conf
+enfusion  config    <addons>/Firefight60/Configs/Story/A2.conf
+enfusion  config    <addons>/Firefight60/Configs/Story/A3.conf
+enfusion  config    <addons>/Firefight60/Configs/Story/ZeroHour.conf
+enfusion  material  <addons>/Firefight60/Data/Story/Look_day_bleached.emat
+enfusion  material  <addons>/Firefight60/Data/Story/Look_dusk_pink.emat
+enfusion  material  <addons>/Firefight60/Data/Story/Look_dust.emat
+enfusion  material  <addons>/Firefight60/Data/Story/Look_interior.emat
+enfusion  material  <addons>/Firefight60/Data/Story/Look_night_blue.emat
+enfusion  material  <addons>/Firefight60/Data/Story/Look_night_fire.emat
+enfusion  material  <addons>/Firefight60/Data/Story/Look_night_green.emat
+enfusion  material  <addons>/Firefight60/Data/Story/Look_night_nvg.emat
+enfusion  prefab    <addons>/Firefight60/Prefabs/Story/STRY_Director.et
+enfusion  prefab    <addons>/Firefight60/Prefabs/Story/ZH_Orb_Blue.et
+enfusion  prefab    <addons>/Firefight60/Prefabs/Story/ZH_Orb_Violet.et
+enfusion  prefab    <addons>/Firefight60/Prefabs/Story/ZH_Orb_White.et
+enfusion  world     <addons>/Firefight60/Worlds/ZeroHour.ent
+enfusion  layer     <addons>/Firefight60/Worlds/ZeroHour_Layers/default.layer
+enfusion  config    <addons>/MCPTestStory/Configs/Story/Doodritis_Ep01.conf
+enfusion  prefab    <addons>/MCPTestStory/Prefabs/Story/STRY_Director.et
+enfusion  world     <addons>/MCPTestStory/Worlds/Doodritis_Ep01.ent
+enfusion  layer     <addons>/MCPTestStory/Worlds/Doodritis_Ep01_Layers/default.layer
+enfusion  config    <addons>/MagicTest/Configs/Story/MagicTest.conf
+enfusion  prefab    <addons>/MagicTest/Prefabs/Story/STRY_Director.et
+enfusion  world     <addons>/MagicTest/Worlds/MagicTest.ent
+enfusion  layer     <addons>/MagicTest/Worlds/MagicTest_Layers/default.layer
+enfusion  config    <addons>/MovieCalib/Configs/Story/Calib_fog.conf
+enfusion  config    <addons>/MovieCalib/Configs/Story/Calib_n0.conf
+enfusion  config    <addons>/MovieCalib/Configs/Story/Calib_n1.conf
+enfusion  config    <addons>/MovieCalib/Configs/Story/Calib_n2.conf
+enfusion  config    <addons>/MovieCalib/Configs/Story/Calib_n3.conf
+enfusion  config    <addons>/MovieCalib/Configs/Story/Calib_r1.conf
+enfusion  config    <addons>/MovieCalib/Configs/Story/Calib_r2.conf
+enfusion  config    <addons>/MovieCalib/Configs/Story/Calib_r3.conf
+enfusion  config    <addons>/MovieCalib/Configs/Story/Calib_r5.conf
+enfusion  config    <addons>/MovieCalib/Configs/Story/Calib_r6.conf
+enfusion  config    <addons>/MovieCalib/Configs/Story/Calib_r7.conf
+enfusion  config    <addons>/MovieCalib/Configs/Story/Calib_reel.conf
+enfusion  config    <addons>/MovieCalib/Configs/Story/Calib_t0.conf
+enfusion  config    <addons>/MovieCalib/Configs/Story/Calib_t1.conf
+enfusion  config    <addons>/MovieCalib/Configs/Story/Calib_t2.conf
+enfusion  config    <addons>/MovieCalib/Configs/Story/Calib_t3.conf
+enfusion  config    <addons>/MovieCalib/Configs/Story/Calib_t4.conf
+enfusion  config    <addons>/MovieCalib/Configs/Story/Calib_t5.conf
+enfusion  config    <addons>/MovieCalib/Configs/Story/Calib_warm.conf
+enfusion  config    <addons>/MovieCalib/Configs/Story/ZeroHour.conf
+enfusion  material  <addons>/MovieCalib/Data/Story/Look_day_bleached.emat
+enfusion  material  <addons>/MovieCalib/Data/Story/Look_dusk_pink.emat
+enfusion  material  <addons>/MovieCalib/Data/Story/Look_dust.emat
+enfusion  material  <addons>/MovieCalib/Data/Story/Look_interior.emat
+enfusion  material  <addons>/MovieCalib/Data/Story/Look_night_blue.emat
+enfusion  material  <addons>/MovieCalib/Data/Story/Look_night_fire.emat
+enfusion  material  <addons>/MovieCalib/Data/Story/Look_night_green.emat
+enfusion  material  <addons>/MovieCalib/Data/Story/Look_night_nvg.emat
+enfusion  material  <addons>/MovieCalib/Data/Story/Probe00.emat
+enfusion  material  <addons>/MovieCalib/Data/Story/Probe01.emat
+enfusion  material  <addons>/MovieCalib/Data/Story/Probe02.emat
+enfusion  material  <addons>/MovieCalib/Data/Story/Probe03.emat
+enfusion  material  <addons>/MovieCalib/Data/Story/Probe04.emat
+enfusion  material  <addons>/MovieCalib/Data/Story/Probe05.emat
+enfusion  material  <addons>/MovieCalib/Data/Story/Probe06.emat
+enfusion  material  <addons>/MovieCalib/Data/Story/Probe07.emat
+enfusion  material  <addons>/MovieCalib/Data/Story/Probe08.emat
+enfusion  material  <addons>/MovieCalib/Data/Story/Probe09.emat
+enfusion  material  <addons>/MovieCalib/Data/Story/Probe10.emat
+enfusion  material  <addons>/MovieCalib/Data/Story/ZH_Orb_Blue.emat
+enfusion  material  <addons>/MovieCalib/Data/Story/ZH_Orb_Violet.emat
+enfusion  material  <addons>/MovieCalib/Data/Story/ZH_Orb_White.emat
+enfusion  prefab    <addons>/MovieCalib/Prefabs/Story/STRY_Director.et
+enfusion  prefab    <addons>/MovieCalib/Prefabs/Story/ZH_Orb_Blue.et
+enfusion  prefab    <addons>/MovieCalib/Prefabs/Story/ZH_Orb_Violet.et
+enfusion  prefab    <addons>/MovieCalib/Prefabs/Story/ZH_Orb_White.et
+enfusion  world     <addons>/MovieCalib/Worlds/ZeroHour.ent
+enfusion  layer     <addons>/MovieCalib/Worlds/ZeroHour_Layers/default.layer
+enfusion  config    <addons>/PsyConvoy/Configs/Story/ZeroHour.conf
+enfusion  material  <addons>/PsyConvoy/Data/Story/ZH_Orb_Blue.emat
+enfusion  material  <addons>/PsyConvoy/Data/Story/ZH_Orb_Violet.emat
+enfusion  material  <addons>/PsyConvoy/Data/Story/ZH_Orb_White.emat
+enfusion  prefab    <addons>/PsyConvoy/Prefabs/Story/STRY_Director.et
+enfusion  prefab    <addons>/PsyConvoy/Prefabs/Story/ZH_Orb_Blue.et
+enfusion  prefab    <addons>/PsyConvoy/Prefabs/Story/ZH_Orb_Violet.et
+enfusion  prefab    <addons>/PsyConvoy/Prefabs/Story/ZH_Orb_White.et
+enfusion  world     <addons>/PsyConvoy/Worlds/ZeroHour.ent
+enfusion  layer     <addons>/PsyConvoy/Worlds/ZeroHour_Layers/default.layer
+enfusion  config    <addons>/Test/Configs/Story/AbleArcher.conf
+enfusion  config    <addons>/Test/Configs/Story/CainPatrol.conf
+enfusion  config    <addons>/Test/Configs/Story/ThirteenthLamp.conf
+enfusion  prefab    <addons>/Test/Prefabs/Story/STRY_Director.et
+enfusion  world     <addons>/Test/Worlds/AbleArcher.ent
+enfusion  layer     <addons>/Test/Worlds/AbleArcher_Layers/default.layer
+enfusion  world     <addons>/Test/Worlds/CainPatrol.ent
+enfusion  layer     <addons>/Test/Worlds/CainPatrol_Layers/default.layer
+enfusion  world     <addons>/Test/Worlds/ThirteenthLamp.ent
+enfusion  layer     <addons>/Test/Worlds/ThirteenthLamp_Layers/default.layer
+enfusion  world     <addons>/TestMovie/TestMovie.ent
+enfusion  layer     <addons>/TestMovie/TestMovie_Layers/default.layer
+enfusion  config    <addons>/ZeroHour/Configs/Story/ZeroHour.conf
+enfusion  material  <addons>/ZeroHour/Data/Story/ZH_Orb_Blue.emat
+enfusion  material  <addons>/ZeroHour/Data/Story/ZH_Orb_Violet.emat
+enfusion  material  <addons>/ZeroHour/Data/Story/ZH_Orb_White.emat
+enfusion  config    <addons>/ZeroHour/Dev/f1.conf
+enfusion  config    <addons>/ZeroHour/Dev/t2.conf
+enfusion  prefab    <addons>/ZeroHour/Prefabs/Story/STRY_Director.et
+enfusion  prefab    <addons>/ZeroHour/Prefabs/Story/ZH_Orb_Blue.et
+enfusion  prefab    <addons>/ZeroHour/Prefabs/Story/ZH_Orb_Violet.et
+enfusion  prefab    <addons>/ZeroHour/Prefabs/Story/ZH_Orb_White.et
+enfusion  world     <addons>/ZeroHour/Worlds/ZeroHour.ent
+enfusion  layer     <addons>/ZeroHour/Worlds/ZeroHour_Layers/default.layer
+총 113개
+```
+
+</details>
