@@ -17,7 +17,7 @@ def _print_json(value):
 def _scan_library():
     roots = library.load_roots()
     if not roots:
-        raise EnblError("등록된 폴더가 없습니다. 먼저: python -m enbl add 폴더")
+        raise EnblError("등록된 폴더가 없습니다. 먼저: enbl add 폴더")
     return core.scan(roots)
 
 

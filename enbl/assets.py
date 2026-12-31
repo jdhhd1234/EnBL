@@ -25,7 +25,7 @@ class AssetIndex:
             roots = [str(extra_folder), *roots]
         if not roots:
             raise EnblError(
-                "등록된 폴더가 없습니다. 먼저: python -m enbl add 폴더"
+                "등록된 폴더가 없습니다. 먼저: enbl add 폴더"
             )
         self.assets = core.scan(roots)
         self._by_guid = {}

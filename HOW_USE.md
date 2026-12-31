@@ -21,28 +21,37 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 
 `build\Release\enbl_core.exe`가 생기면 성공입니다. clangd가 쓰는 `build\compile_commands.json`도 함께 만들어집니다.
 
-모든 명령은 **프로젝트 폴더에서** `python -m enbl`로 실행합니다. 경로에 공백이 있으면 큰따옴표로 감쌉니다.
+이어서 `enbl` 명령을 설치합니다. 처음 한 번만 하면 됩니다.
 
 ```powershell
-python -m enbl --help          # 전체 명령
-python -m enbl list --help     # 명령 하나의 옵션
+python -m pip install -e .
+```
+
+이제 새 터미널을 열면 **어느 폴더에서나** `enbl`을 쓸 수 있습니다. 출력 파일을 상대 경로로 쓰면 현재 폴더에 저장됩니다. 경로에 공백이 있으면 큰따옴표로 감쌉니다.
+
+- 이 프로젝트 폴더를 그대로 사용하므로 코드를 고치면 바로 반영됩니다. 폴더를 옮기거나 이름을 바꿨다면 옮긴 폴더에서 위 명령을 다시 실행합니다.
+- 제거: `python -m pip uninstall enbl`
+
+```powershell
+enbl --help          # 전체 명령
+enbl list --help     # 명령 하나의 옵션
 ```
 
 ## 2. 빠른 시작
 
 ```powershell
 # 1) 에셋 폴더 등록 (Enfusion 애드온, Blender 작업 폴더)
-python -m enbl add "$HOME\Documents\My Games\ArmaReforgerWorkbench\addons"
-python -m enbl add "D:\BlenderAssets"
+enbl add "$HOME\Documents\My Games\ArmaReforgerWorkbench\addons"
+enbl add "D:\BlenderAssets"
 
 # 2) 전체 목록 보기
-python -m enbl list
+enbl list
 
 # 3) 에셋 내용 보기
-python -m enbl info "D:\BlenderAssets\Box.blend"
+enbl info "D:\BlenderAssets\Box.blend"
 
 # 4) Enfusion용 FBX로 변환
-python -m enbl export "D:\BlenderAssets\Box.blend" "D:\BlenderAssets\Box.fbx"
+enbl export "D:\BlenderAssets\Box.blend" "D:\BlenderAssets\Box.fbx"
 ```
 
 ## 3. 명령 설명
@@ -50,9 +59,9 @@ python -m enbl export "D:\BlenderAssets\Box.blend" "D:\BlenderAssets\Box.fbx"
 ### 폴더 등록: `add`, `remove`, `roots`
 
 ```powershell
-python -m enbl add "D:\BlenderAssets"       # 등록
-python -m enbl roots                        # 등록한 폴더 보기
-python -m enbl remove "D:\BlenderAssets"    # 등록 해제
+enbl add "D:\BlenderAssets"       # 등록
+enbl roots                        # 등록한 폴더 보기
+enbl remove "D:\BlenderAssets"    # 등록 해제
 ```
 
 - 하위 폴더까지 모두 검색하므로 상위 폴더 하나만 등록하면 됩니다.
@@ -62,11 +71,11 @@ python -m enbl remove "D:\BlenderAssets"    # 등록 해제
 ### 목록과 검색: `list`
 
 ```powershell
-python -m enbl list                                # 전체
-python -m enbl list helmet                         # 경로에 helmet이 들어간 것
-python -m enbl list --source blender               # Blender 에셋만
-python -m enbl list --source enfusion --kind prefab
-python -m enbl list helmet --json                  # JSON으로 출력
+enbl list                                # 전체
+enbl list helmet                         # 경로에 helmet이 들어간 것
+enbl list --source blender               # Blender 에셋만
+enbl list --source enfusion --kind prefab
+enbl list helmet --json                  # JSON으로 출력
 ```
 
 등록한 폴더에 `.pak`이 있으면 안에 든 에셋도 함께 나옵니다. 경로는 `폴더/data.pak/안쪽 경로`로 표시됩니다.
@@ -88,9 +97,9 @@ python -m enbl list helmet --json                  # JSON으로 출력
 ### 내용 보기: `info`
 
 ```powershell
-python -m enbl info "경로\Box.et"
-python -m enbl info "경로\Box.blend"
-python -m enbl info "경로\Box.et" --json
+enbl info "경로\Box.et"
+enbl info "경로\Box.blend"
+enbl info "경로\Box.et" --json
 ```
 
 - **`.et`, `.emat`, `.conf`, `.layer`, `.ent`**: 내용을 트리로 보여주고, 참조하는 에셋의 실제 위치를 찾아줍니다.
@@ -105,9 +114,9 @@ python -m enbl info "경로\Box.et" --json
 ### Enfusion 모델을 Blender로: `import`
 
 ```powershell
-python -m enbl import "D:\MyAddon\Assets\Box.xob" Box.blend        # 파일 경로
-python -m enbl import Zsh5.xob Helmet.blend                        # 등록한 폴더와 .pak에서 이름으로 찾기
-python -m enbl import Zsh5.xob Helmet.blend --force                # 덮어쓰기
+enbl import "D:\MyAddon\Assets\Box.xob" Box.blend        # 파일 경로
+enbl import Zsh5.xob Helmet.blend                        # 등록한 폴더와 .pak에서 이름으로 찾기
+enbl import Zsh5.xob Helmet.blend --force                # 덮어쓰기
 ```
 
 `.xob` 하나로 다음이 모두 들어간 `.blend`를 만듭니다. 텍스처도 `.blend` 안에 저장되므로 이 파일만 옮겨도 됩니다.
@@ -119,19 +128,20 @@ python -m enbl import Zsh5.xob Helmet.blend --force                # 덮어쓰�
 | 골격 | Armature, 뼈 계층, 정점 weight. 뼈가 있는 모델은 바로 포즈를 잡을 수 있음 |
 | morph | Shape Key |
 | 머티리얼 | `.emat`을 부모까지 읽어 Principled BSDF로 변환 |
-| 텍스처 | `.edds`의 가장 큰 해상도. 색, roughness, 노멀, metalness, 투명도, 발광을 연결 |
+| 텍스처 | `.edds`의 가장 큰 해상도. 색, roughness, 노멀, metalness, 투명도, 발광, 잎의 빛 투과를 연결 |
 
 - **텍스처나 머티리얼을 찾을 수 없다는 경고**: 그 파일이 든 폴더를 `add`로 등록한 뒤 다시 실행합니다. 모드는 게임 기본 에셋을 자주 참조하므로, 이때는 게임의 `Arma Reforger\addons` 폴더를 등록합니다. 경고가 있어도 나머지는 변환됩니다.
 - **머티리얼은 근사치입니다.** `MatPBRMulti`처럼 여러 층을 섞는 머티리얼은 첫 텍스처만 연결합니다. 나머지 텍스처는 Shader Editor에 연결되지 않은 노드로 남깁니다. AO도 연결하지 않습니다.
+- **나무와 풀**: 계절이나 위치에 따라 잎 색을 바꾸는 텍스처(`WorldColorizeMap` 등)는 연결하지 않으므로 게임과 색이 조금 다를 수 있습니다.
 - **가져오지 않는 것**: 충돌체, 포털, 볼륨, 애니메이션(`.anm`).
 - 게임이나 다른 사람의 모드에서 가져온 에셋을 배포하려면 해당 라이선스를 먼저 확인하세요.
 
 ### 변환: `export`
 
 ```powershell
-python -m enbl export Box.blend Box.fbx           # Enfusion용
-python -m enbl export Box.blend Box.glb           # 다른 프로그램용
-python -m enbl export Box.blend Box.fbx --force   # 기존 파일 덮어쓰기
+enbl export Box.blend Box.fbx           # Enfusion용
+enbl export Box.blend Box.glb           # 다른 프로그램용
+enbl export Box.blend Box.fbx --force   # 기존 파일 덮어쓰기
 ```
 
 - 원본 `.blend`는 바뀌지 않습니다.
@@ -151,18 +161,18 @@ FBX로 변환할 때 나오는 경고는 다음과 같습니다. 경고가 있�
 Workbench를 실행하고 NET API를 켠 상태에서 사용합니다.
 
 ```powershell
-python -m enbl wb                  # 연결 확인 (IsWorkbenchRunning)
-python -m enbl wb --port 5775      # 포트 지정 (기본값 5775)
+enbl wb                  # 연결 확인 (IsWorkbenchRunning)
+enbl wb --port 5775      # 포트 지정 (기본값 5775)
 ```
 
 파라미터는 JSON으로 넘깁니다. Windows PowerShell 5.1에서는 안쪽 큰따옴표 앞에 `\`를 붙여야 합니다.
 
 ```powershell
 # Windows PowerShell 5.1
-python -m enbl wb OpenResource '{\"ResourceName\":\"{GUID}Prefabs/Box.et\"}'
+enbl wb OpenResource '{\"ResourceName\":\"{GUID}Prefabs/Box.et\"}'
 
 # PowerShell 7.3 이상
-python -m enbl wb OpenResource '{"ResourceName":"{GUID}Prefabs/Box.et"}'
+enbl wb OpenResource '{"ResourceName":"{GUID}Prefabs/Box.et"}'
 ```
 
 > 이 명령은 가짜 서버로만 테스트했습니다. 실제 Workbench와의 연결은 아직 확인하지 않았습니다.
@@ -170,11 +180,11 @@ python -m enbl wb OpenResource '{"ResourceName":"{GUID}Prefabs/Box.et"}'
 ## 4. Blender 모델을 Enfusion에 넣기
 
 1. Blender에서 모델의 앞쪽이 `Y+`를 향하게 하고 저장합니다.
-2. `python -m enbl info 모델.blend`로 경고를 확인하고 고칩니다.
+2. `enbl info 모델.blend`로 경고를 확인하고 고칩니다.
 3. 애드온 폴더 안으로 내보냅니다.
 
    ```powershell
-   python -m enbl export "D:\BlenderAssets\Box.blend" "$HOME\Documents\My Games\ArmaReforgerWorkbench\addons\MyAddon\Assets\Box.fbx"
+   enbl export "D:\BlenderAssets\Box.blend" "$HOME\Documents\My Games\ArmaReforgerWorkbench\addons\MyAddon\Assets\Box.fbx"
    ```
 
 4. Workbench의 Resource Browser에서 FBX를 우클릭하고 `Register and Import` → `Model`을 선택합니다.
@@ -202,11 +212,13 @@ $env:ENBL_BLENDER = "D:\Blender\blender.exe"   # 현재 PowerShell 창에만 적
 
 | 메시지 | 해결 |
 |---|---|
-| `No module named enbl` | 프로젝트 폴더로 이동한 뒤 실행 |
+| `enbl` 명령을 찾을 수 없음 | 프로젝트 폴더에서 `python -m pip install -e .` 실행 후 새 터미널 열기. 그래도 안 되면 Python의 `Scripts` 폴더가 PATH에 있는지 확인 |
+| `No module named enbl` | 프로젝트 폴더를 옮긴 경우. 옮긴 폴더에서 `python -m pip install -e .` 다시 실행 |
 | `C++ 코어가 없습니다` | `build.ps1` 실행 |
 | `등록된 폴더가 없습니다` | `add`로 폴더 등록 |
 | `Blender를 찾을 수 없습니다` | `ENBL_BLENDER`에 경로 지정 |
 | `이미 있는 파일입니다` | 다른 이름을 쓰거나 `--force` 추가 |
+| Blender에서 모델이 회색으로만 보임 | 3D 화면에서 `Z` → `Material Preview`. 새로 `import`한 파일은 이 모드로 열림 |
 | `에셋을 찾을 수 없습니다` | `list 이름`으로 확인하고, 없으면 폴더를 `add`로 등록 |
 | `같은 이름이 N개입니다` | 표시된 전체 경로를 복사해서 사용 |
 | `unsupported XOB version` | 지원하는 형식은 `XOB9`뿐. Workbench에서 다시 import |
@@ -228,7 +240,7 @@ python -m pytest
 2026-12-31, Arma Reforger Workbench의 `addons` 폴더 하나를 등록하고 실행한 결과입니다.
 
 ```powershell
-python -m enbl list
+enbl list
 ```
 
 에셋 **113개**를 찾았습니다. 읽기 오류는 없었고, 113개 모두 `info`가 쓰는 파서로 문제없이 파싱됐습니다.
