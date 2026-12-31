@@ -44,7 +44,8 @@ def assets(tmp_path):
 
 def test_parse_tree(tmp_path):
     path = tmp_path / "a.et"
-    path.write_text('A B : "p q" {\n v 1 -2.5 "x { \\" }"\n C {\n }\n}\nD {\n}\n')
+    path.write_text('A B : "p q" {\n v 1 -2.5 "x { \\" }"\n C {\n }\n}\n'
+                    'D {\n}\n')
     first, last = core.parse(path)
     assert (first["type"], first["values"], first["parent"]) == (
         "A", ["B"], "p q")
@@ -82,7 +83,8 @@ def test_cli_library_and_info(tmp_path, assets):
     listed = run_cli(home, "list", "--source", "enfusion", "--json")
     assert len(json.loads(listed.stdout)) == 2
 
-    info = json.loads(run_cli(home, "info", assets / "Box.et", "--json").stdout)
+    info = json.loads(
+        run_cli(home, "info", assets / "Box.et", "--json").stdout)
     paths = [r["path"] for r in info["references"]]
     assert Path(paths[0]) == assets / "재질.emat"
     assert paths[1] is None

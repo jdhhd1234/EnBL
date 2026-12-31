@@ -10,7 +10,7 @@ EnBL은 Blender 에셋과 Enfusion(Arma Reforger) 에셋을 한곳에서 찾고,
 - Visual Studio (`C++를 사용한 데스크톱 개발` 포함)
 - Python 3.12
 - Blender (`.blend`를 보거나 변환할 때)
-- Arma Reforger Tools (`wb` 명령을 쓰거나 `.xob`를 만들 때)
+- Arma Reforger Tools (`wb` 명령을 쓰거나 `.xob`를 만들 때. `.xob`를 여는 데는 필요 없음)
 
 PowerShell에서 프로젝트 폴더로 이동한 뒤 C++ 코어를 빌드합니다. 처음 한 번, 그리고 `core/` 코드를 바꿨을 때만 하면 됩니다.
 
@@ -69,6 +69,8 @@ python -m enbl list --source enfusion --kind prefab
 python -m enbl list helmet --json                  # JSON으로 출력
 ```
 
+등록한 폴더에 `.pak`이 있으면 안에 든 에셋도 함께 나옵니다. 경로는 `폴더/data.pak/안쪽 경로`로 표시됩니다.
+
 검색은 대소문자를 구분하지 않습니다. 실행할 때마다 폴더를 새로 읽으므로 따로 갱신할 필요가 없습니다.
 
 | 파일 | `--source` | `--kind` |
@@ -93,11 +95,36 @@ python -m enbl info "경로\Box.et" --json
 
 - **`.et`, `.emat`, `.conf`, `.layer`, `.ent`**: 내용을 트리로 보여주고, 참조하는 에셋의 실제 위치를 찾아줍니다.
 - **`.blend`**: 오브젝트, 정점과 삼각형 수, 머티리얼, 텍스처, FBX 경고를 보여줍니다. Blender를 뒤에서 실행하므로 몇 초 걸립니다.
-- **`.xob`, `.edds`, `.fbx`, `.glb`, `.gltf`**: 아직 내용을 볼 수 없습니다.
+- **`.xob`**: `import`로 `.blend`를 만들어 확인합니다.
+- **`.edds`, `.fbx`, `.glb`, `.gltf`, `.pak` 안의 파일**: 아직 `info`로 볼 수 없습니다.
 
 참조 옆에 `등록한 폴더에 없음`이 나오면 게임 기본 에셋이거나, 그 파일이 있는 폴더를 등록하지 않은 것입니다.
 
 애드온을 복사하면 GUID도 같아집니다. EnBL은 가장 가까운 폴더의 파일을 고르지만, 같은 애드온에 파일이 없으면 다른 애드온의 파일을 보여줄 수 있습니다.
+
+### Enfusion 모델을 Blender로: `import`
+
+```powershell
+python -m enbl import "D:\MyAddon\Assets\Box.xob" Box.blend        # 파일 경로
+python -m enbl import Zsh5.xob Helmet.blend                        # 등록한 폴더와 .pak에서 이름으로 찾기
+python -m enbl import Zsh5.xob Helmet.blend --force                # 덮어쓰기
+```
+
+`.xob` 하나로 다음이 모두 들어간 `.blend`를 만듭니다. 텍스처도 `.blend` 안에 저장되므로 이 파일만 옮겨도 됩니다.
+
+| 항목 | 결과 |
+|---|---|
+| 모델 | LOD마다 오브젝트 하나 (`이름_LOD0`, `이름_LOD1`, ...). LOD0만 보이고 나머지는 숨김 |
+| 정점 정보 | 노멀, 모든 UV, 정점 색 |
+| 골격 | Armature, 뼈 계층, 정점 weight. 뼈가 있는 모델은 바로 포즈를 잡을 수 있음 |
+| morph | Shape Key |
+| 머티리얼 | `.emat`을 부모까지 읽어 Principled BSDF로 변환 |
+| 텍스처 | `.edds`의 가장 큰 해상도. 색, roughness, 노멀, metalness, 투명도, 발광을 연결 |
+
+- **텍스처나 머티리얼을 찾을 수 없다는 경고**: 그 파일이 든 폴더를 `add`로 등록한 뒤 다시 실행합니다. 모드는 게임 기본 에셋을 자주 참조하므로, 이때는 게임의 `Arma Reforger\addons` 폴더를 등록합니다. 경고가 있어도 나머지는 변환됩니다.
+- **머티리얼은 근사치입니다.** `MatPBRMulti`처럼 여러 층을 섞는 머티리얼은 첫 텍스처만 연결합니다. 나머지 텍스처는 Shader Editor에 연결되지 않은 노드로 남깁니다. AO도 연결하지 않습니다.
+- **가져오지 않는 것**: 충돌체, 포털, 볼륨, 애니메이션(`.anm`).
+- 게임이나 다른 사람의 모드에서 가져온 에셋을 배포하려면 해당 라이선스를 먼저 확인하세요.
 
 ### 변환: `export`
 
@@ -180,6 +207,9 @@ $env:ENBL_BLENDER = "D:\Blender\blender.exe"   # 현재 PowerShell 창에만 적
 | `등록된 폴더가 없습니다` | `add`로 폴더 등록 |
 | `Blender를 찾을 수 없습니다` | `ENBL_BLENDER`에 경로 지정 |
 | `이미 있는 파일입니다` | 다른 이름을 쓰거나 `--force` 추가 |
+| `에셋을 찾을 수 없습니다` | `list 이름`으로 확인하고, 없으면 폴더를 `add`로 등록 |
+| `같은 이름이 N개입니다` | 표시된 전체 경로를 복사해서 사용 |
+| `unsupported XOB version` | 지원하는 형식은 `XOB9`뿐. Workbench에서 다시 import |
 | `출력 폴더가 없습니다` | 폴더를 먼저 생성 |
 | `cannot connect to Workbench` | Workbench 실행, NET API 설정, 포트 확인 |
 | `JSON이 잘못되었습니다` | 위의 PowerShell 버전별 따옴표 사용법 확인 |

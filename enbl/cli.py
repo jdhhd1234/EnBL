@@ -5,7 +5,7 @@ import json
 import sys
 from pathlib import Path
 
-from enbl import EnblError, blender, core, library
+from enbl import EnblError, assets, blender, core, library, xob_import
 
 TEXT_ASSETS = {".et", ".emat", ".conf", ".layer", ".ent"}
 
@@ -63,30 +63,12 @@ def _print_tree(nodes, depth=0):
 
 def _find_references(path):
     """에셋의 참조를 찾고, 등록한 폴더 안에 있으면 실제 경로를 붙인다."""
-    roots = [path.parent, *library.load_roots()]
-    assets = core.scan(roots)
-    own = next(a for a in assets if Path(a["path"]) == path)
-    by_guid = {}
-    for asset in assets:
-        by_guid.setdefault(asset["guid"].upper(), []).append(asset["path"])
-
-    # 애드온을 복사하면 GUID도 같아지므로 가장 가까운 폴더의 파일을 고른다.
-    def closeness(candidate):
-        shared = 0
-        for left, right in zip(Path(candidate).parts, path.parts):
-            if left != right:
-                break
-            shared += 1
-        return shared
-
-    return [
-        {
-            "name": name,
-            "path": max(by_guid.get(name[1:17].upper(), []),
-                        key=closeness, default=None),
-        }
-        for name in own["references"]
-    ]
+    index = assets.AssetIndex(path.parent)
+    own = index.find(path.as_posix(), path.suffix.lower())
+    found = [(name, index.resolve(name, own["path"]))
+             for name in own["references"]]
+    return [{"name": name, "path": asset and asset["path"]}
+            for name, asset in found]
 
 
 def _info(args):
@@ -140,6 +122,17 @@ def _export(args):
     print(f"완료: {Path(args.output).resolve()}")
 
 
+def _import(args):
+    info = xob_import.import_xob(args.asset, args.output, args.force)
+    for lod in info["lods"]:
+        print(f"{lod['name']}  정점 {lod['vertices']}, "
+              f"삼각형 {lod['triangles']}")
+    print(f"뼈 {len(info['bones'])}개, 머티리얼 {len(info['materials'])}개, "
+          f"텍스처 {len(info['images'])}개, morph {len(info['morphs'])}개")
+    _print_warnings(info)
+    print(f"완료: {Path(args.output).resolve()}")
+
+
 def _workbench(args):
     try:
         parameters = json.loads(args.parameters)
@@ -190,6 +183,13 @@ def _build_parser():
     export.add_argument("output", help=".fbx(Enfusion용) 또는 .glb")
     export.add_argument("--force", action="store_true", help="덮어쓰기")
     export.set_defaults(run=_export)
+
+    importer = commands.add_parser(
+        "import", help=".xob를 텍스처, 골격과 함께 .blend로 변환")
+    importer.add_argument("asset", help=".xob 경로 또는 경로의 끝부분")
+    importer.add_argument("output", help="저장할 .blend")
+    importer.add_argument("--force", action="store_true", help="덮어쓰기")
+    importer.set_defaults(run=_import)
 
     workbench = commands.add_parser("wb", help="실행 중인 Workbench 호출")
     workbench.add_argument(

@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 struct AssetRecord
@@ -15,6 +16,10 @@ struct AssetRecord
     std::string error;
     std::vector<std::string> references; // "{GUID}경로" 형태
     std::uintmax_t size = 0;
+    std::filesystem::path pak; // 비어 있으면 일반 파일
+    std::uint32_t offset = 0;
+    std::uint32_t packedSize = 0;
+    bool isCompressed = false;
     bool isText = false;
 };
 
@@ -40,6 +45,10 @@ public:
 private:
     void collect(const std::filesystem::path& root);
     void addFile(const std::filesystem::path& path);
+    void addPak(const std::filesystem::path& path);
+    void loadGuids(const std::filesystem::path& folder);
+    void addWarning(const std::filesystem::path& path, const std::string& message);
+    bool findType(const std::filesystem::path& path, AssetRecord& record) const;
     void processQueue();
     void processRecord(AssetRecord& record) const;
     bool readFile(const std::filesystem::path& path, std::string& content) const;
@@ -48,5 +57,7 @@ private:
 
     std::vector<AssetRecord> records;
     std::vector<std::string> warnings;
+    std::filesystem::path guidFolder; // pakGuids를 읽은 폴더
+    std::unordered_map<std::string, std::string> pakGuids;
     std::atomic<std::size_t> nextRecord = 0;
 };

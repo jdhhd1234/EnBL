@@ -1,4 +1,6 @@
 #include "scan/asset_scanner.hpp"
+#include "enfusion/pak_reader.hpp"
+#include "enfusion/rdb_reader.hpp"
 #include "json/json_writer.hpp"
 
 #include <algorithm>
@@ -14,6 +16,7 @@ std::vector<AssetRecord> AssetScanner::scan(const std::vector<std::filesystem::p
 {
     records.clear();
     warnings.clear();
+    guidFolder.clear();
     nextRecord = 0;
 
     for (const std::filesystem::path& root : roots)
@@ -61,13 +64,88 @@ void AssetScanner::collect(const std::filesystem::path& root)
 
     if (error)
     {
-        const std::u8string name = root.generic_u8string();
-        warnings.push_back(std::string(name.begin(), name.end()) + ": folder scan stopped (error "
-            + std::to_string(error.value()) + ")");
+        addWarning(root, "folder scan stopped (error " + std::to_string(error.value()) + ")");
     }
 }
 
 void AssetScanner::addFile(const std::filesystem::path& path)
+{
+    if (path.extension() == ".pak")
+    {
+        addPak(path);
+        return;
+    }
+    AssetRecord record;
+    if (findType(path, record))
+    {
+        records.push_back(std::move(record));
+    }
+}
+
+void AssetScanner::addPak(const std::filesystem::path& path)
+{
+    loadGuids(path.parent_path());
+    const RdbReader rdb;
+    try
+    {
+        PakReader reader;
+        for (const PakEntry& entry : reader.readEntries(path))
+        {
+            AssetRecord record;
+            // pak 안의 파일은 "폴더/data.pak/안쪽 경로"로 표시한다.
+            if (findType(path / std::u8string(entry.path.begin(), entry.path.end()), record))
+            {
+                record.pak = path;
+                record.offset = entry.offset;
+                record.packedSize = entry.packedSize;
+                record.size = entry.size;
+                record.isCompressed = entry.isCompressed;
+                const auto guid = pakGuids.find(rdb.toLower(entry.path));
+                if (guid != pakGuids.end())
+                {
+                    record.guid = guid->second;
+                }
+                records.push_back(std::move(record));
+            }
+        }
+    }
+    catch (const std::exception& exception)
+    {
+        addWarning(path, exception.what());
+    }
+}
+
+void AssetScanner::loadGuids(const std::filesystem::path& folder)
+{
+    if (folder == guidFolder)
+    {
+        return; // 게임 폴더처럼 pak이 여러 개여도 한 번만 읽는다.
+    }
+    guidFolder = folder;
+    pakGuids.clear();
+    const std::filesystem::path path = folder / "resourceDatabase.rdb";
+    if (!std::filesystem::exists(path))
+    {
+        return;
+    }
+    try
+    {
+        const RdbReader reader;
+        pakGuids = reader.readGuids(path);
+    }
+    catch (const std::exception& exception)
+    {
+        addWarning(path, exception.what());
+    }
+}
+
+void AssetScanner::addWarning(const std::filesystem::path& path, const std::string& message)
+{
+    const std::u8string name = path.generic_u8string();
+    warnings.push_back(std::string(name.begin(), name.end()) + ": " + message);
+}
+
+bool AssetScanner::findType(const std::filesystem::path& path, AssetRecord& record) const
 {
     static constexpr std::array<AssetType, 11> types = {{
         { ".et", "enfusion", "prefab", true },
@@ -93,15 +171,14 @@ void AssetScanner::addFile(const std::filesystem::path& path)
     const auto type = std::ranges::find(types, std::string_view(extension), &AssetType::extension);
     if (type == types.end())
     {
-        return;
+        return false;
     }
 
-    AssetRecord record;
     record.path = path;
     record.source = type->source;
     record.kind = type->kind;
     record.isText = type->isText;
-    records.push_back(std::move(record));
+    return true;
 }
 
 void AssetScanner::processQueue()
@@ -123,6 +200,10 @@ void AssetScanner::processQueue()
 
 void AssetScanner::processRecord(AssetRecord& record) const
 {
+    if (!record.pak.empty())
+    {
+        return; // 크기는 목록에서 읽었고, 내용은 필요할 때만 읽는다.
+    }
     std::error_code error;
     const std::uintmax_t size = std::filesystem::file_size(record.path, error);
     if (error)
@@ -219,6 +300,15 @@ std::string AssetScanner::toJson(const AssetRecord& record) const
     out += ",\"guid\":";
     json.appendString(out, record.guid);
     out += ",\"size\":" + std::to_string(record.size);
+    if (!record.pak.empty())
+    {
+        const std::u8string pak = record.pak.generic_u8string();
+        out += ",\"pak\":";
+        json.appendString(out, std::string(pak.begin(), pak.end()));
+        out += ",\"offset\":" + std::to_string(record.offset);
+        out += ",\"packed_size\":" + std::to_string(record.packedSize);
+        out += ",\"compressed\":" + std::to_string(record.isCompressed);
+    }
     out += ",\"references\":";
     json.appendStringArray(out, record.references);
     out += ",\"error\":";

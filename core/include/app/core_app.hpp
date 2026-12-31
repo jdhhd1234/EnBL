@@ -3,7 +3,7 @@
 #include <vector>
 
 // Python CLI가 호출하는 명령을 실행한다.
-// 경로와 본문은 인코딩 문제를 피하려고 stdin에서 UTF-8로 받는다.
+// 경로와 본문은 인코딩 문제를 피하려고 stdin에서 받는다. 글자는 UTF-8이다.
 class CoreApp
 {
 public:
@@ -13,6 +13,8 @@ public:
 private:
     void scan();
     void parse();
+    void convertXob();
+    void convertEdds();
     void callWorkbench(const std::string& portText);
     std::string readInput() const;
 };

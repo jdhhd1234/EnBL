@@ -1,5 +1,8 @@
 #include "app/core_app.hpp"
+#include "enfusion/edds_converter.hpp"
 #include "enfusion/text_parser.hpp"
+#include "enfusion/xob_package.hpp"
+#include "enfusion/xob_reader.hpp"
 #include "json/json_writer.hpp"
 #include "net/workbench_client.hpp"
 #include "scan/asset_scanner.hpp"
@@ -21,12 +24,22 @@ int CoreApp::run(const std::vector<std::string>& arguments)
         parse();
         return 0;
     }
+    if (arguments.size() == 1 && arguments[0] == "xob")
+    {
+        convertXob();
+        return 0;
+    }
+    if (arguments.size() == 1 && arguments[0] == "edds")
+    {
+        convertEdds();
+        return 0;
+    }
     if (arguments.size() == 2 && arguments[0] == "wb-call")
     {
         callWorkbench(arguments[1]);
         return 0;
     }
-    std::cerr << "usage: enbl_core scan | parse | wb-call PORT (input: stdin)\n";
+    std::cerr << "usage: enbl_core scan | parse | xob | edds | wb-call PORT (input: stdin)\n";
     return 2;
 }
 
@@ -58,6 +71,20 @@ void CoreApp::parse()
     const std::string source = readInput();
     EnfTextParser parser;
     std::cout << parser.toJson(parser.parse(source)) << '\n';
+}
+
+void CoreApp::convertXob()
+{
+    const std::string source = readInput();
+    XobReader reader;
+    const XobPackage package;
+    std::cout << package.build(reader.read(source));
+}
+
+void CoreApp::convertEdds()
+{
+    const EddsConverter converter;
+    std::cout << converter.toDds(readInput());
 }
 
 void CoreApp::callWorkbench(const std::string& portText)

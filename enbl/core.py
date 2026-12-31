@@ -25,12 +25,12 @@ def _run(arguments, text):
         raise EnblError(message or f"코어 종료 코드 {result.returncode}")
     if message:
         print(f"경고: {message}", file=sys.stderr)
-    return result.stdout.decode("utf-8", errors="replace")
+    return result.stdout
 
 
 def scan(roots):
     text = "\n".join(str(root) for root in roots)
-    output = _run(["scan"], text.encode("utf-8"))
+    output = _run(["scan"], text.encode("utf-8")).decode(errors="replace")
     return [json.loads(line) for line in output.split("\n") if line.strip()]
 
 
@@ -39,13 +39,32 @@ def parse(path):
         content = Path(path).read_bytes()
     except OSError as error:
         raise EnblError(f"파일을 읽을 수 없습니다: {error}") from error
+    return parse_text(content, path)
+
+
+def parse_text(content, name):
+    return json.loads(
+        _run_on(name, "parse", content).decode(errors="replace"))
+
+
+def read_xob(content, name):
+    """JSON 한 줄과 배열 데이터로 된 모델을 돌려준다."""
+    return _run_on(name, "xob", content)
+
+
+def edds_to_dds(content):
+    return _run(["edds"], content)
+
+
+def _run_on(name, command, content):
     try:
-        return json.loads(_run(["parse"], content))
+        return _run([command], content)
     except EnblError as error:
-        raise EnblError(f"{path}: {error}") from error
+        raise EnblError(f"{name}: {error}") from error
 
 
 def call_workbench(port, function, parameters):
     request = {**parameters, "APIFunc": function}
     text = json.dumps(request, ensure_ascii=False).encode("utf-8")
-    return json.loads(_run(["wb-call", str(port)], text))
+    return json.loads(
+        _run(["wb-call", str(port)], text).decode(errors="replace"))

@@ -1,0 +1,343 @@
+"""Blender 내부에서 .xob 모델을 조립하는 스크립트. enbl.blender가 호출한다."""
+
+import json
+import re
+import sys
+
+import bpy
+import numpy as np
+from mathutils import Matrix, Quaternion, Vector
+
+# 텍스처 이름의 접미사가 채널 배치를 정한다 (Bohemia "Textures" 문서).
+COLOR_SUFFIXES = {"BC", "BCA", "BCR", "MCR"}
+NORMAL_SUFFIXES = {"N", "NMO", "NTC", "NHO"}
+
+
+def read_lods(data, header):
+    """core/src/enfusion/xob_package.cpp가 쓴 순서대로 배열을 읽는다."""
+    offset = 0
+
+    def take(count, width, kind="<f4"):
+        nonlocal offset
+        array = np.frombuffer(data, kind, count * width, offset)
+        offset += array.nbytes
+        return array.reshape(count, width)
+
+    for lod in header["lods"]:
+        vertices, triangles = lod["vertices"], lod["triangles"]
+        lod["indices"] = take(triangles, 3, "<u4")
+        lod["triangle_materials"] = take(triangles, 1, "<u4")
+        lod["positions"] = take(vertices, 3)
+        lod["normals"] = take(vertices, 3)
+        lod["uvs"] = [take(vertices, 2) for _ in range(lod["uv_sets"])]
+        if lod["colors"]:
+            lod["color_values"] = take(vertices, 4, "u1")
+        if lod["skinned"]:
+            lod["skin_bones"] = take(vertices, 4, "<u4")
+            lod["skin_weights"] = take(vertices, 4)
+        lod["morph_values"] = [
+            (morph, take(count, 1, "<u4")[:, 0], take(count, 3))
+            for morph, count in lod["morphs"]
+        ]
+    if offset != len(data):
+        raise RuntimeError("model data size mismatch")
+    return header["lods"]
+
+
+def number(material, key, default):
+    values = material["values"].get(key)
+    return float(values[0]) if values else default
+
+
+def color(material, key):
+    values = [float(v) for v in material["values"].get(key, [])[:3]]
+    return (*values, 1.0) if len(values) == 3 else None
+
+
+class MaterialBuilder:
+    """머티리얼 하나를 Principled BSDF로 근사한다."""
+
+    def __init__(self, entry):
+        self.entry = entry
+        self.material = bpy.data.materials.new(entry["name"])
+        self.material.use_nodes = True
+        self.material["enfusion_material"] = entry["path"]
+        self.material["enfusion_class"] = entry["class"]
+        self.tree = self.material.node_tree
+        self.shader = next(
+            n for n in self.tree.nodes if n.type == "BSDF_PRINCIPLED")
+
+    def link(self, source, target):
+        self.tree.links.new(source, target)
+
+    def math(self, operation, first, second):
+        node = self.tree.nodes.new("ShaderNodeMath")
+        node.operation = operation
+        self.link(first, node.inputs[0])
+        node.inputs[1].default_value = second
+        return node.outputs[0]
+
+    def scaled(self, source, key):
+        scale = number(self.entry, key, 1.0)
+        if scale == 1.0:
+            return source
+        result = self.math("MULTIPLY", source, scale)
+        result.node.use_clamp = True
+        return result
+
+    def split(self, texture):
+        node = self.tree.nodes.new("ShaderNodeSeparateColor")
+        self.link(texture.outputs["Color"], node.inputs[0])
+        return node.outputs
+
+    def build(self):
+        used = set()
+        for row, item in enumerate(self.entry["textures"]):
+            texture = self.tree.nodes.new("ShaderNodeTexImage")
+            texture.location = (-900, 400 - 300 * row)
+            texture.label = item["slot"]
+            texture.image = load_image(item["file"])
+            role = self.find_role(item)
+            # 여러 층을 쓰는 머티리얼은 첫 텍스처만 연결하고 나머지는 노드로 남긴다.
+            if role and role not in used:
+                used.add(role)
+                getattr(self, f"connect_{role}")(texture)
+        self.apply_values(used)
+        return self.material
+
+    @staticmethod
+    def find_role(item):
+        if item["slot"] == "OpacityMap":
+            return "opacity"
+        if item["slot"].startswith("Emissive"):
+            return "emission"
+        suffix = image_suffix(item["file"])
+        if suffix in COLOR_SUFFIXES:
+            return "color"
+        if suffix in NORMAL_SUFFIXES:
+            return "normal"
+        return None
+
+    def connect_color(self, texture):
+        suffix = image_suffix(texture.image.name)
+        source = texture.outputs["Color"]
+        tint = color(self.entry, "Color")
+        if tint and tint != (1.0, 1.0, 1.0, 1.0):
+            mix = self.tree.nodes.new("ShaderNodeMix")
+            mix.data_type = "RGBA"
+            mix.blend_type = "MULTIPLY"
+            mix.inputs["Factor"].default_value = 1.0
+            sockets = [s for s in mix.inputs if s.type == "RGBA"]
+            self.link(source, sockets[0])
+            sockets[1].default_value = tint
+            source = next(s for s in mix.outputs if s.type == "RGBA")
+        self.link(source, self.shader.inputs["Base Color"])
+        if suffix in ("BCR", "MCR"):
+            self.link(self.scaled(texture.outputs["Alpha"], "RoughnessScale"),
+                      self.shader.inputs["Roughness"])
+        elif suffix == "BCA":
+            self.link(texture.outputs["Alpha"], self.shader.inputs["Alpha"])
+
+    def connect_normal(self, texture):
+        channels = self.split(texture)
+        # Enfusion은 DirectX 노멀이라 G를 뒤집고, 저장하지 않는 Z는 계산한다.
+        combine = self.tree.nodes.new("ShaderNodeCombineColor")
+        self.link(channels["Red"], combine.inputs["Red"])
+        green = self.math("MULTIPLY_ADD", channels["Green"], -1.0)
+        green.node.inputs[2].default_value = 1.0
+        self.link(green, combine.inputs["Green"])
+        self.link(self.normal_z(channels), combine.inputs["Blue"])
+
+        normal = self.tree.nodes.new("ShaderNodeNormalMap")
+        normal.inputs["Strength"].default_value = number(
+            self.entry, "NormalPower", 1.0)
+        self.link(combine.outputs[0], normal.inputs["Color"])
+        self.link(normal.outputs["Normal"], self.shader.inputs["Normal"])
+        if image_suffix(texture.image.name) == "NMO":
+            self.link(self.scaled(channels["Blue"], "MetalnessScale"),
+                      self.shader.inputs["Metallic"])
+
+    def normal_z(self, channels):
+        combine = self.tree.nodes.new("ShaderNodeCombineXYZ")
+        for index, name in enumerate(("Red", "Green")):
+            value = self.math("MULTIPLY_ADD", channels[name], 2.0)
+            value.node.inputs[2].default_value = -1.0
+            self.link(value, combine.inputs[index])
+        dot = self.tree.nodes.new("ShaderNodeVectorMath")
+        dot.operation = "DOT_PRODUCT"
+        self.link(combine.outputs[0], dot.inputs[0])
+        self.link(combine.outputs[0], dot.inputs[1])
+        rest = self.math("MULTIPLY_ADD", dot.outputs["Value"], -1.0)
+        rest.node.inputs[2].default_value = 1.0
+        rest.node.use_clamp = True
+        z = self.math("POWER", rest, 0.5)
+        result = self.math("MULTIPLY_ADD", z, 0.5)
+        result.node.inputs[2].default_value = 0.5
+        return result
+
+    def connect_opacity(self, texture):
+        self.link(self.split(texture)["Red"], self.shader.inputs["Alpha"])
+
+    def connect_emission(self, texture):
+        self.link(texture.outputs["Color"],
+                  self.shader.inputs["Emission Color"])
+        self.shader.inputs["Emission Strength"].default_value = 1.0
+
+    def apply_values(self, used):
+        tint = color(self.entry, "Color")
+        if tint and "color" not in used:
+            self.shader.inputs["Base Color"].default_value = tint
+        if "Glass" in self.entry["class"]:
+            self.shader.inputs["Transmission Weight"].default_value = 1.0
+        self.material.use_backface_culling = (
+            self.entry["values"].get("Cull", [""])[0].lower() != "none")
+
+
+def image_suffix(name):
+    stem = re.sub(r"(\.dds)?(\.\d+)?$", "", name, flags=re.IGNORECASE)
+    return stem.rpartition("_")[2].upper()
+
+
+def load_image(path):
+    image = bpy.data.images.load(path, check_existing=True)
+    if not image.packed_file:
+        if image.size[0] == 0:
+            raise RuntimeError(f"Blender cannot read texture: {path}")
+        # alpha는 투명도가 아니라 roughness나 AO라서 색과 섞이면 안 된다.
+        image.alpha_mode = "CHANNEL_PACKED"
+        if image_suffix(image.name) not in COLOR_SUFFIXES | {"EM"}:
+            image.colorspace_settings.name = "Non-Color"
+        else:
+            image.colorspace_settings.name = "sRGB"
+        image.pack()
+    return image
+
+
+def build_armature(name, bones, collection):
+    armature = bpy.data.armatures.new(name)
+    obj = bpy.data.objects.new(name, armature)
+    collection.objects.link(obj)
+    bpy.context.view_layer.objects.active = obj
+    bpy.ops.object.mode_set(mode="EDIT")
+
+    world = {}
+
+    def world_matrix(index):
+        if index not in world:
+            bone = bones[index]
+            x, y, z, w = bone["rotation"]
+            matrix = (Matrix.Translation(bone["translation"])
+                      @ Quaternion((w, x, y, z)).to_matrix().to_4x4())
+            if bone["parent"] >= 0:
+                matrix = world_matrix(bone["parent"]) @ matrix
+            world[index] = matrix
+        return world[index]
+
+    created = [armature.edit_bones.new(bone["name"]) for bone in bones]
+    for index, bone in enumerate(bones):
+        distances = [
+            Vector(child["translation"]).length for child in bones
+            if child["parent"] == index
+        ]
+        # Blender는 길이가 0인 뼈를 지우므로 최소 길이를 둔다.
+        length = max([d for d in distances if d > 0.001], default=0.05)
+        created[index].head = (0, 0, 0)
+        created[index].tail = (0, length, 0)
+        created[index].matrix = world_matrix(index)
+        if bone["parent"] >= 0:
+            created[index].parent = created[bone["parent"]]
+    names = [bone.name for bone in created]
+    bpy.ops.object.mode_set(mode="OBJECT")
+    return obj, names
+
+
+def build_mesh(name, lod, materials, header):
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(lod["positions"].tolist(), [], lod["indices"].tolist())
+    for material in materials:
+        mesh.materials.append(material)
+    mesh.polygons.foreach_set(
+        "material_index", lod["triangle_materials"].ravel().astype("i4"))
+
+    corners = lod["indices"].ravel()
+    for index, uvs in enumerate(lod["uvs"]):
+        layer = mesh.uv_layers.new(name=f"UVMap_{index}")
+        layer.data.foreach_set("uv", uvs[corners].ravel())
+    if lod["colors"]:
+        attribute = mesh.color_attributes.new("Color", "BYTE_COLOR", "POINT")
+        attribute.data.foreach_set(
+            "color_srgb", (lod["color_values"] / 255.0).astype("f4").ravel())
+    mesh.normals_split_custom_set_from_vertices(lod["normals"].tolist())
+
+    obj = bpy.data.objects.new(name, mesh)
+    if lod["morph_values"]:
+        obj.shape_key_add(name="Basis", from_mix=False)
+        for morph, vertices, offsets in lod["morph_values"]:
+            morph_name = header["morphs"][morph]
+            key = (mesh.shape_keys.key_blocks.get(morph_name)
+                   or obj.shape_key_add(name=morph_name, from_mix=False))
+            points = lod["positions"].copy()
+            key.data.foreach_get("co", points.reshape(-1))
+            points[vertices] += offsets
+            key.data.foreach_set("co", points.reshape(-1))
+    return obj
+
+
+def add_skin(obj, lod, armature, bone_names):
+    bones, weights = lod["skin_bones"], lod["skin_weights"]
+    for bone in np.unique(bones[weights > 0]):
+        group = obj.vertex_groups.new(name=bone_names[bone])
+        for slot in range(4):
+            chosen = (bones[:, slot] == bone) & (weights[:, slot] > 0)
+            values = weights[chosen, slot]
+            for weight in np.unique(values):
+                vertices = np.flatnonzero(chosen)[values == weight]
+                group.add(vertices.tolist(), float(weight), "ADD")
+    modifier = obj.modifiers.new("Armature", "ARMATURE")
+    modifier.object = armature
+
+
+def main():
+    manifest_path, output = sys.argv[sys.argv.index("--") + 1:]
+    with open(manifest_path, encoding="utf-8") as file:
+        manifest = json.load(file)
+    with open(manifest["model"], "rb") as file:
+        header = json.loads(file.readline())
+        lods = read_lods(file.read(), header)
+
+    bpy.ops.wm.read_homefile(use_empty=True)
+    name = manifest["name"]
+    collection = bpy.data.collections.new(name)
+    collection["enfusion_source"] = manifest["source"]
+    bpy.context.scene.collection.children.link(collection)
+
+    materials = [MaterialBuilder(m).build() for m in manifest["materials"]]
+    armature, bone_names = None, []
+    if header["bones"]:
+        armature, bone_names = build_armature(
+            f"{name}_Armature", header["bones"], collection)
+
+    rows = []
+    for index, lod in enumerate(lods):
+        obj = build_mesh(f"{name}_LOD{index}", lod, materials, header)
+        collection.objects.link(obj)
+        if armature:
+            obj.parent = armature
+        if lod["skinned"]:
+            add_skin(obj, lod, armature, bone_names)
+        obj["enfusion_lod_factor"] = lod["factor"]
+        # 겹쳐 보이지 않게 가장 자세한 LOD만 보여준다.
+        obj.hide_viewport = obj.hide_render = index > 0
+        rows.append({"name": obj.name, "vertices": lod["vertices"],
+                     "triangles": lod["triangles"]})
+
+    bpy.ops.wm.save_as_mainfile(filepath=output, check_existing=False)
+    print("\nENBL_RESULT:" + json.dumps({
+        "lods": rows, "bones": bone_names, "morphs": header["morphs"],
+        "materials": [m.name for m in materials],
+        "images": [i.name for i in bpy.data.images if i.packed_file],
+        "warnings": [],
+    }), flush=True)
+
+
+main()
