@@ -1,16 +1,26 @@
 """Blender 내부에서 .xob 모델을 조립하는 스크립트. enbl.blender가 호출한다."""
 
+import functools
 import json
 import re
+import struct
 import sys
+from pathlib import Path
 
 import bpy
 import numpy as np
 from mathutils import Matrix, Quaternion, Vector
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from enbl.blender_layers import LayerMixer, uv_mapping  # noqa: E402
+
 # 텍스처 이름의 접미사가 채널 배치를 정한다 (Bohemia "Textures" 문서).
 COLOR_SUFFIXES = {"BC", "BCA", "BCR", "MCR"}
 NORMAL_SUFFIXES = {"N", "NMO", "NTC", "NHO"}
+LAYERED_CLASSES = {"MatPBRMulti", "MatPBR2Layers"}
+# DXGI의 sRGB 형식 번호: RGBA8, BC1, BC2, BC3, BGRA8, BC7
+SRGB_FORMATS = {29, 72, 75, 78, 91, 99}
 
 
 def read_lods(data, header):
@@ -57,8 +67,9 @@ def color(material, key):
 class MaterialBuilder:
     """머티리얼 하나를 Principled BSDF로 근사한다."""
 
-    def __init__(self, entry):
+    def __init__(self, entry, pack=True):
         self.entry = entry
+        self.pack = pack
         self.material = bpy.data.materials.new(entry["name"])
         self.material.use_nodes = True
         self.material["enfusion_material"] = entry["path"]
@@ -92,14 +103,25 @@ class MaterialBuilder:
         return node.outputs
 
     def build(self):
+        if self.entry["class"] in LAYERED_CLASSES:
+            LayerMixer(self.tree, self.shader, self.entry,
+                       lambda path: load_image(path, self.pack)).build()
+            return self.material
+        if self.entry["class"] == "MatLightPortal":
+            # 실내로 들어오는 빛을 계산하는 면이라 게임에서는 보이지 않는다.
+            self.shader.inputs["Alpha"].default_value = 0.0
+            return self.material
         used = set()
+        tiling = self.make_tiling()
         for row, item in enumerate(self.entry["textures"]):
             texture = self.tree.nodes.new("ShaderNodeTexImage")
             texture.location = (-900, 400 - 300 * row)
             texture.label = item["slot"]
-            texture.image = load_image(item["file"])
+            texture.image = load_image(item["file"], self.pack)
+            if tiling and not item["slot"].startswith("Detail"):
+                self.link(tiling, texture.inputs["Vector"])
             role = self.find_role(item)
-            # 여러 층을 쓰는 머티리얼은 첫 텍스처만 연결하고 나머지는 노드로 남긴다.
+            # 역할이 겹치는 텍스처는 첫 번째만 연결하고 나머지는 노드로 남긴다.
             if role and role not in used:
                 used.add(role)
                 getattr(self, f"connect_{role}")(texture)
@@ -107,6 +129,13 @@ class MaterialBuilder:
         if self.transmittance:
             self.add_translucency()
         return self.material
+
+    def make_tiling(self):
+        """텍스처 반복 배율이 있는 머티리얼의 UV를 만든다."""
+        transform = self.entry["values"].get("GlobalMapsUVTransform")
+        if not transform or len(transform) != 5:
+            return None
+        return uv_mapping(self.tree, transform, "UVMap_0")
 
     @staticmethod
     def find_role(item):
@@ -191,9 +220,11 @@ class MaterialBuilder:
 
     def is_cutout(self):
         """잎처럼 반투명 없이 잘라내는 머티리얼인지 확인한다."""
-        return "Glass" not in self.entry["class"] and (
-            "Tree" in self.entry["class"]
-            or "AlphaTest" in self.entry["values"])
+        # 도로 가장자리는 땅과 부드럽게 섞인다.
+        if "Glass" in self.entry["class"] or "Road" in self.entry["class"]:
+            return False
+        return ("Tree" in self.entry["class"]
+                or "AlphaTest" in self.entry["values"])
 
     def add_translucency(self):
         """잎을 통과하는 빛을 더한다. 없으면 그늘진 잎이 너무 어둡다."""
@@ -240,18 +271,31 @@ def image_suffix(name):
     return stem.rpartition("_")[2].upper()
 
 
-def load_image(path):
+def is_srgb(path):
+    """DDS 헤더의 형식을 따르고, 적혀 있지 않으면 이름으로 정한다."""
+    with open(path, "rb") as file:
+        header = file.read(132)
+    if header[84:88] == b"DX10":
+        return struct.unpack_from("<I", header, 128)[0] in SRGB_FORMATS
+    return image_suffix(Path(path).name) in COLOR_SUFFIXES | {"EM"}
+
+
+@functools.cache
+def load_image(path, pack=True):
     image = bpy.data.images.load(path, check_existing=True)
     if not image.packed_file:
         if image.size[0] == 0:
             raise RuntimeError(f"Blender cannot read texture: {path}")
         # alpha는 투명도가 아니라 roughness나 AO라서 색과 섞이면 안 된다.
         image.alpha_mode = "CHANNEL_PACKED"
-        if image_suffix(image.name) not in COLOR_SUFFIXES | {"EM"}:
-            image.colorspace_settings.name = "Non-Color"
-        else:
+        if is_srgb(path):
             image.colorspace_settings.name = "sRGB"
-        image.pack()
+        else:
+            image.colorspace_settings.name = "Non-Color"
+        if pack:
+            image.pack()
+        else:
+            image["enbl_ready"] = True
     return image
 
 
@@ -293,15 +337,20 @@ def build_armature(name, bones, collection):
     return obj, names
 
 
-def build_mesh(name, lod, materials, header):
+def build_mesh_data(name, lod, materials):
     mesh = bpy.data.meshes.new(name)
-    mesh.from_pydata(lod["positions"].tolist(), [], lod["indices"].tolist())
+    # 같은 정점을 두 번 쓰는 삼각형은 넓이가 없고, 노멀을 넣을 때 Blender가 죽는다.
+    indices = lod["indices"]
+    valid = (indices != np.roll(indices, 1, axis=1)).all(axis=1)
+    indices = indices[valid]
+    mesh.from_pydata(lod["positions"].tolist(), [], indices.tolist())
     for material in materials:
         mesh.materials.append(material)
     mesh.polygons.foreach_set(
-        "material_index", lod["triangle_materials"].ravel().astype("i4"))
+        "material_index",
+        lod["triangle_materials"][valid].ravel().astype("i4"))
 
-    corners = lod["indices"].ravel()
+    corners = indices.ravel()
     for index, uvs in enumerate(lod["uvs"]):
         layer = mesh.uv_layers.new(name=f"UVMap_{index}")
         layer.data.foreach_set("uv", uvs[corners].ravel())
@@ -310,7 +359,11 @@ def build_mesh(name, lod, materials, header):
         attribute.data.foreach_set(
             "color_srgb", (lod["color_values"] / 255.0).astype("f4").ravel())
     mesh.normals_split_custom_set_from_vertices(lod["normals"].tolist())
+    return mesh
 
+
+def build_mesh(name, lod, materials, header):
+    mesh = build_mesh_data(name, lod, materials)
     obj = bpy.data.objects.new(name, mesh)
     if lod["morph_values"]:
         obj.shape_key_add(name="Basis", from_mix=False)

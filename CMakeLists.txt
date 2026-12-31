@@ -14,6 +14,7 @@ add_executable(enbl_core
     core/src/enfusion/edds_converter.cpp
     core/src/enfusion/pak_reader.cpp
     core/src/enfusion/rdb_reader.cpp
+    core/src/enfusion/terrain_reader.cpp
     core/src/enfusion/text_parser.cpp
     core/src/enfusion/xob_package.cpp
     core/src/enfusion/xob_reader.cpp

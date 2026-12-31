@@ -52,8 +52,18 @@ def read_xob(content, name):
     return _run_on(name, "xob", content)
 
 
-def edds_to_dds(content):
-    return _run(["edds"], content)
+def edds_to_dds(content, max_size=0):
+    """max_size가 0이 아니면 그보다 크지 않은 mipmap을 고른다."""
+    return _run(["edds", str(max_size)], content)
+
+
+def read_terrain(content, name):
+    return json.loads(_run_on(name, "terr", content).decode(errors="replace"))
+
+
+def read_terrain_tile(content, name):
+    """u32 한 변 길이와 u16 재질 번호 배열을 돌려준다."""
+    return _run_on(name, "ttile", content)
 
 
 def _run_on(name, command, content):

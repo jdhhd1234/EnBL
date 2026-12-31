@@ -5,7 +5,8 @@ import json
 import sys
 from pathlib import Path
 
-from enbl import EnblError, assets, blender, core, library, xob_import
+from enbl import (EnblError, assets, blender, core, library, region_import,
+                  xob_import)
 
 TEXT_ASSETS = {".et", ".emat", ".conf", ".layer", ".ent"}
 
@@ -133,6 +134,22 @@ def _import(args):
     print(f"완료: {Path(args.output).resolve()}")
 
 
+def _map(args):
+    info = region_import.import_region(
+        args.world, args.at, args.size, args.output, args.force,
+        args.texture_size)
+    for name, count in info["counts"].items():
+        print(f"{name}  {count}개")
+    print(f"모델 종류 {info['meshes']}개, 머티리얼 {info['materials']}개, "
+          f"텍스처 {info['images']}개")
+    if info["skipped"]:
+        skipped = ", ".join(f"{name} {count}개" for name, count
+                            in info["skipped"].most_common())
+        print(f"가져오지 않은 것: {skipped}")
+    _print_warnings(info)
+    print(f"완료: {Path(args.output).resolve()}\n텍스처: {info['textures']}")
+
+
 def _workbench(args):
     try:
         parameters = json.loads(args.parameters)
@@ -190,6 +207,19 @@ def _build_parser():
     importer.add_argument("output", help="저장할 .blend")
     importer.add_argument("--force", action="store_true", help="덮어쓰기")
     importer.set_defaults(run=_import)
+
+    region = commands.add_parser(
+        "map", help="맵의 구역을 지형, 에셋과 함께 .blend로 변환")
+    region.add_argument("world", help="맵 이름이나 .ent 경로. 예: Everon")
+    region.add_argument("output", help="저장할 .blend")
+    region.add_argument("--at", nargs=2, type=float, required=True,
+                        metavar=("X", "Z"), help="구역 중심의 맵 좌표(m)")
+    region.add_argument("--size", type=float, default=200,
+                        help="정사각형 한 변의 길이(m). 기본 200")
+    region.add_argument("--texture-size", type=int, default=1024,
+                        help="텍스처 최대 해상도. 기본 1024")
+    region.add_argument("--force", action="store_true", help="덮어쓰기")
+    region.set_defaults(run=_map)
 
     workbench = commands.add_parser("wb", help="실행 중인 Workbench 호출")
     workbench.add_argument(

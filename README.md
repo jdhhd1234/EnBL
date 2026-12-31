@@ -25,6 +25,7 @@ enbl list helmet --source blender     # 검색
 enbl info "D:\MyAssets\Box.et"        # 트리와 참조
 enbl info "D:\MyAssets\Box.blend"     # 오브젝트, 머티리얼, 경고
 enbl import Box.xob Box.blend         # 텍스처, 골격 포함
+enbl map Everon Town.blend --at 4700 7100 --size 200   # 맵 구역을 통째로
 enbl export Box.blend Box.fbx         # Enfusion용 FBX
 enbl wb                               # Workbench 연결 확인
 enbl wb OpenResource '{\"ResourceName\":\"...\"}'
@@ -32,11 +33,11 @@ enbl wb OpenResource '{\"ResourceName\":\"...\"}'
 
 FBX를 애드온 폴더에 내보낸 뒤, Workbench의 Resource Browser에서 `Register and Import`를 누르면 `.xob`가 만들어진다.
 
-환경 변수: `ENBL_BLENDER`(blender.exe 경로), `ENBL_HOME`(설정 폴더, 기본값 `~/.enbl`), `ENBL_CORE`(코어 실행 파일 경로)
+환경 변수: `ENBL_BLENDER`(blender.exe 경로), `ENBL_WORKBENCH`(Workbench 실행 파일 경로), `ENBL_HOME`(설정 폴더, 기본값 `~/.enbl`), `ENBL_CORE`(코어 실행 파일 경로)
 
 ## 참고
 
-`.xob`, `.edds`, `.pak`, `.rdb` 포맷 정보는 [arma-file-formats-rs](https://github.com/arma-tools/arma-file-formats-rs)(MIT)를 참고했다.
+`.xob`, `.edds`, `.pak`, `.rdb`, `.terr`, `.ttile` 포맷 정보는 [arma-file-formats-rs](https://github.com/arma-tools/arma-file-formats-rs)(MIT)를 참고했다.
 
 ## 테스트
 

@@ -1,5 +1,6 @@
 #include "app/core_app.hpp"
 #include "enfusion/edds_converter.hpp"
+#include "enfusion/terrain_reader.hpp"
 #include "enfusion/text_parser.hpp"
 #include "enfusion/xob_package.hpp"
 #include "enfusion/xob_reader.hpp"
@@ -31,7 +32,22 @@ int CoreApp::run(const std::vector<std::string>& arguments)
     }
     if (arguments.size() == 1 && arguments[0] == "edds")
     {
-        convertEdds();
+        convertEdds(0);
+        return 0;
+    }
+    if (arguments.size() == 2 && arguments[0] == "edds")
+    {
+        convertEdds(static_cast<std::uint32_t>(std::stoul(arguments[1])));
+        return 0;
+    }
+    if (arguments.size() == 1 && arguments[0] == "terr")
+    {
+        readTerrain();
+        return 0;
+    }
+    if (arguments.size() == 1 && arguments[0] == "ttile")
+    {
+        readTerrainTile();
         return 0;
     }
     if (arguments.size() == 2 && arguments[0] == "wb-call")
@@ -39,7 +55,7 @@ int CoreApp::run(const std::vector<std::string>& arguments)
         callWorkbench(arguments[1]);
         return 0;
     }
-    std::cerr << "usage: enbl_core scan | parse | xob | edds | wb-call PORT (input: stdin)\n";
+    std::cerr << "usage: enbl_core scan | parse | xob | edds [MAX_SIZE] | terr | ttile | wb-call PORT (input: stdin)\n";
     return 2;
 }
 
@@ -81,10 +97,24 @@ void CoreApp::convertXob()
     std::cout << package.build(reader.read(source));
 }
 
-void CoreApp::convertEdds()
+void CoreApp::convertEdds(std::uint32_t maxSize)
 {
     const EddsConverter converter;
-    std::cout << converter.toDds(readInput());
+    std::cout << converter.toDds(readInput(), maxSize);
+}
+
+void CoreApp::readTerrain()
+{
+    const std::string source = readInput();
+    const TerrainReader reader;
+    std::cout << reader.toJson(reader.readInfo(source)) << '\n';
+}
+
+void CoreApp::readTerrainTile()
+{
+    const std::string source = readInput();
+    TerrainReader reader;
+    std::cout << reader.readMaterials(source);
 }
 
 void CoreApp::callWorkbench(const std::string& portText)

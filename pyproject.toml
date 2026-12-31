@@ -13,3 +13,6 @@ enbl = "enbl.cli:main"
 
 [tool.setuptools]
 packages = ["enbl"]
+
+[tool.setuptools.package-data]
+enbl = ["workbench/**/*"]

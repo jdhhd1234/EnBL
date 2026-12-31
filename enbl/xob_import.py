@@ -29,12 +29,34 @@ def load_material(index, reference, origin, warnings):
         for node in root.get("children", []):
             # 자식의 값이 부모보다 우선한다. 텍스처는 자기 파일 기준으로 찾는다.
             material["properties"].setdefault(
-                node["type"], {"values": node["values"], "origin": origin})
+                node["type"], {"values": node["values"], "origin": origin,
+                               "children": node.get("children", [])})
         reference = root["parent"]
         if not reference:
             return material
     warnings.append(f"머티리얼 상속이 너무 깊음: {origin}")
     return material
+
+
+def split_material(material):
+    """머티리얼을 텍스처 참조 목록과 나머지 값으로 나눈다."""
+    textures = []
+    values = {}
+    for slot, item in material["properties"].items():
+        first = item["values"][0] if item["values"] else ""
+        if TEXTURE_REFERENCE.fullmatch(first):
+            textures.append((slot, first, item["origin"]))
+        else:
+            values[slot] = item["values"]
+    for slot, item in material["properties"].items():
+        if item["values"][:1] == ["MatUVTransform"]:
+            fields = {node["type"]: float(node["values"][0])
+                      for node in item["children"]}
+            values[slot] = [
+                fields.get("TilingU", 1.0), fields.get("TilingV", 1.0),
+                fields.get("OffsetU", 0.0), fields.get("OffsetV", 0.0),
+                fields.get("Rotation", 0.0)]
+    return textures, values
 
 
 def _extract_texture(index, reference, origin, folder, done, warnings):
@@ -62,16 +84,12 @@ def _prepare_materials(index, model, origin, folder, warnings):
     for entry in model["materials"]:
         material = load_material(index, entry["path"], origin, warnings)
         textures = []
-        values = {}
-        for slot, item in material["properties"].items():
-            first = item["values"][0] if item["values"] else ""
-            if TEXTURE_REFERENCE.fullmatch(first):
-                file = _extract_texture(
-                    index, first, item["origin"], folder, done, warnings)
-                if file:
-                    textures.append({"slot": slot, "file": file})
-            else:
-                values[slot] = item["values"]
+        references, values = split_material(material)
+        for slot, reference, material_path in references:
+            file = _extract_texture(
+                index, reference, material_path, folder, done, warnings)
+            if file:
+                textures.append({"slot": slot, "file": file})
         materials.append({**entry, "class": material["class"],
                           "values": values, "textures": textures})
     return materials

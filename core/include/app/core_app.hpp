@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -14,7 +15,9 @@ private:
     void scan();
     void parse();
     void convertXob();
-    void convertEdds();
+    void convertEdds(std::uint32_t maxSize);
+    void readTerrain();
+    void readTerrainTile();
     void callWorkbench(const std::string& portText);
     std::string readInput() const;
 };

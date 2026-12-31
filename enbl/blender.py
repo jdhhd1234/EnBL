@@ -12,6 +12,7 @@ from enbl import EnblError
 
 JOB_SCRIPT = Path(__file__).with_name("blender_job.py")
 IMPORT_SCRIPT = Path(__file__).with_name("blender_import.py")
+REGION_SCRIPT = Path(__file__).with_name("blender_region.py")
 RESULT_MARK = "ENBL_RESULT:"
 
 
@@ -73,6 +74,11 @@ def export(blend, output, force=False):
 
 def build_scene(manifest, output):
     return _run_script([], IMPORT_SCRIPT, [str(manifest), str(output)],
+                       output)
+
+
+def build_region(manifest, output):
+    return _run_script([], REGION_SCRIPT, [str(manifest), str(output)],
                        output)
 
 

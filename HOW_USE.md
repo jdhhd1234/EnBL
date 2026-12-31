@@ -136,6 +136,45 @@ enbl import Zsh5.xob Helmet.blend --force                # 덮어쓰기
 - **가져오지 않는 것**: 충돌체, 포털, 볼륨, 애니메이션(`.anm`).
 - 게임이나 다른 사람의 모드에서 가져온 에셋을 배포하려면 해당 라이선스를 먼저 확인하세요.
 
+### 맵의 구역을 Blender로: `map`
+
+Enfusion 맵에서 정사각형 구역을 골라 지형, 건물, 나무, 소품, 도로, 전선, 물을 한 `.blend`로 만든다.
+
+```powershell
+enbl map Everon Town.blend --at 4700 7100 --size 200
+enbl map "D:\MyAddon\Worlds\My.ent" My.blend --at 6000 6000
+```
+
+| 옵션 | 뜻 |
+|---|---|
+| `--at X Z` | 구역 중심의 맵 좌표(m). Workbench World Editor에 나오는 X와 Z다. 필수 |
+| `--size` | 정사각형 한 변의 길이(m). 기본 200, 최대 2000 |
+| `--texture-size` | 텍스처 최대 해상도. 기본 1024. 클로즈업 촬영이면 2048이나 4096 |
+| `--force` | 이미 있는 파일을 덮어쓴다 |
+
+준비물: Steam의 **Arma Reforger Tools**와, `enbl add`로 등록한 게임의 `addons` 폴더. 모드 맵은 그 모드가 의존하는 애드온 폴더도 등록해야 한다.
+
+- 별도의 Workbench를 화면 밖에서 잠깐 실행한다. 이미 열어 둔 Workbench와 맵은 건드리지 않고, 맵을 저장하지도 않는다.
+- 텍스처는 `Town_textures` 폴더에 따로 저장된다. `.blend`를 옮길 때 **이 폴더도 함께** 옮겨야 한다.
+- 구역 중심이 Blender의 원점이고, 높이는 맵의 높이 그대로다. 맵의 Z는 Blender의 Y다. 원래 좌표는 Scene의 `enfusion_center`에 남는다.
+- 같은 모델은 메시 하나를 함께 쓴다. 하나를 고치면 모두 바뀐다. 하나만 바꾸려면 Object > Relations > Make Single User를 쓴다.
+- 지형 재질은 `Terrain` 오브젝트의 위치를 기준으로 칠해진다. 구역을 옮길 때는 전부 함께 옮긴다.
+- 해와 하늘은 촬영을 시작할 수 있게 넣은 기본 조명이다. 맵의 시간과 날씨는 아니다.
+
+아직 가져오지 않는 것:
+
+- 땅에 자동으로 깔리는 풀과 잔돌(clutter)
+- 데칼 엔티티, 맵에 놓인 조명, 강
+- 지형 재질의 정확한 섞임 비율. 1m마다 가장 강한 재질을 읽어 경계를 부드럽게 했다
+- 캐릭터와 차량처럼 게임을 시작해야 생기는 것
+
+시간과 용량은 구역이 얼마나 빽빽한지에 달렸다. Everon 마을 기준:
+
+| 구역 | 오브젝트 | 걸린 시간 | `.blend` | 텍스처 |
+|---|---|---|---|---|
+| 100m | 1,274 | 약 45초 | 50MB | 450MB |
+| 400m | 15,735 | 약 2분 | 205MB | 940MB |
+
 ### 변환: `export`
 
 ```powershell
@@ -201,6 +240,7 @@ LOD는 이름 끝에 `_LOD0`, `_LOD1`을 붙입니다. 충돌체는 이름 앞�
 | 이름 | 용도 | 기본값 |
 |---|---|---|
 | `ENBL_BLENDER` | 사용할 `blender.exe` 경로 | 설치된 최신 버전 |
+| `ENBL_WORKBENCH` | `map`이 쓸 `ArmaReforgerWorkbenchSteamDiag.exe` 경로 | Steam 기본 설치 위치 |
 | `ENBL_HOME` | 설정 저장 폴더 | `~/.enbl` |
 | `ENBL_CORE` | `enbl_core.exe` 경로 | `build/Release/enbl_core.exe` |
 
@@ -221,6 +261,9 @@ $env:ENBL_BLENDER = "D:\Blender\blender.exe"   # 현재 PowerShell 창에만 적
 | Blender에서 모델이 회색으로만 보임 | 3D 화면에서 `Z` → `Material Preview`. 새로 `import`한 파일은 이 모드로 열림 |
 | `에셋을 찾을 수 없습니다` | `list 이름`으로 확인하고, 없으면 폴더를 `add`로 등록 |
 | `같은 이름이 N개입니다` | 표시된 전체 경로를 복사해서 사용 |
+| `Workbench가 없습니다` | Steam에서 Arma Reforger Tools 설치, 또는 `ENBL_WORKBENCH`에 경로 지정 |
+| `region is outside the terrain` | `--at` 좌표를 메시지에 나온 맵 범위 안으로 |
+| `map` 결과의 텍스처가 분홍색 | `.blend` 옆에 `이름_textures` 폴더가 있는지 확인 |
 | `unsupported XOB version` | 지원하는 형식은 `XOB9`뿐. Workbench에서 다시 import |
 | `출력 폴더가 없습니다` | 폴더를 먼저 생성 |
 | `cannot connect to Workbench` | Workbench 실행, NET API 설정, 포트 확인 |

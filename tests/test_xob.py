@@ -96,6 +96,12 @@ def test_edds_keeps_largest_mipmap():
     assert dds[128:] == pixels
 
 
+def test_edds_size_limit():
+    dds = core.edds_to_dds(make_edds(bytes(range(16))), 1)
+    assert struct.unpack_from("<2I", dds, 12) == (1, 1)
+    assert dds[128:] == b"\x01\x02\x03\x04"
+
+
 def test_lz4_uses_previous_block():
     # 첫 블록은 literal "abcd", 둘째 블록은 앞 블록에서 8바이트를 복사한다.
     blocks = b"\x05\0\0\0\x40abcd" + b"\x05\0\0\x01\x04\x04\0\x10Z"

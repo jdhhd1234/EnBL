@@ -7,7 +7,7 @@ from pathlib import Path
 from enbl import EnblError, core, library
 
 
-def _closeness(left, right):
+def closeness(left, right):
     shared = 0
     for a, b in zip(Path(left).parts, Path(right).parts):
         if a != b:
@@ -27,6 +27,7 @@ class AssetIndex:
             raise EnblError(
                 "등록된 폴더가 없습니다. 먼저: enbl add 폴더"
             )
+        self.roots = [Path(root) for root in roots]
         self.assets = core.scan(roots)
         self._by_guid = {}
         self._by_path = {}
@@ -52,8 +53,13 @@ class AssetIndex:
             found = [asset for asset in found if asset["path"] != origin]
             if found:
                 return max(found,
-                           key=lambda a: _closeness(a["path"], origin))
+                           key=lambda a: closeness(a["path"], origin))
         return None
+
+    def addon_folders(self):
+        """등록한 폴더 중 애드온이 들어 있는 폴더를 돌려준다."""
+        return [root for root in self.roots
+                if next(root.glob("*/*.gproj"), None)]
 
     def find(self, name, extension):
         """경로 전체나 끝부분으로 에셋 하나를 찾는다."""
