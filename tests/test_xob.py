@@ -192,6 +192,9 @@ print("SCENE:" + json.dumps({
                for i in bpy.data.images],
     "linked": [shader.inputs[n].is_linked
                for n in ("Base Color", "Roughness", "Normal")],
+    "views": [a.spaces.active.shading.type for s in bpy.data.screens
+              for a in s.areas if a.type == "VIEW_3D"],
+    "culled": mesh.active_material.use_backface_culling,
 }))
 """
 
@@ -228,3 +231,36 @@ def test_import_into_blender(pak, tmp_path):
     assert scene["modifier"] == "ARMATURE"
     assert scene["images"] == [["New_BCR.dds", [2, 2], True]]
     assert scene["linked"] == [True, True, False]
+    assert set(scene["views"]) == {"MATERIAL"} and not scene["culled"]
+
+
+LEAF_CHECK = """
+import sys, bpy
+sys.path.insert(0, sys.argv[-1])
+from enbl.blender_import import MaterialBuilder
+folder = bpy.app.tempdir
+textures = []
+for slot, name in (("BCRMap", "leaf_BCR"), ("OpacityMap", "leaf_A"),
+                   ("NTCMap", "leaf_NTC")):
+    image = bpy.data.images.new(name, 4, 4)
+    image.filepath_raw, image.file_format = folder + name + ".png", "PNG"
+    image.save()
+    bpy.data.images.remove(image)
+    textures.append({"slot": slot, "file": folder + name + ".png"})
+tree = MaterialBuilder({"name": "leaf", "path": "", "values": {},
+    "class": "MatPBRTreeCrown", "textures": textures}).build().node_tree
+surface = next(n for n in tree.nodes if n.type == "OUTPUT_MATERIAL"
+               ).inputs["Surface"].links[0].from_node
+print("LEAF:", surface.type, *(
+    i.links[0].from_node.type for i in surface.inputs))
+"""
+
+
+def test_leaf_material_is_cut_out_and_translucent():
+    result = subprocess.run(
+        [blender.find_blender(), "--background", "--factory-startup",
+         "--python-exit-code", "1", "--python-expr", LEAF_CHECK, "--",
+         str(Path(__file__).parent.parent)],
+        capture_output=True, encoding="utf-8")
+    assert ("LEAF: MIX_SHADER MATH BSDF_TRANSPARENT MIX_SHADER"
+            in result.stdout), result.stdout + result.stderr

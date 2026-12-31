@@ -66,6 +66,7 @@ class MaterialBuilder:
         self.tree = self.material.node_tree
         self.shader = next(
             n for n in self.tree.nodes if n.type == "BSDF_PRINCIPLED")
+        self.transmittance = None
 
     def link(self, source, target):
         self.tree.links.new(source, target)
@@ -103,6 +104,8 @@ class MaterialBuilder:
                 used.add(role)
                 getattr(self, f"connect_{role}")(texture)
         self.apply_values(used)
+        if self.transmittance:
+            self.add_translucency()
         return self.material
 
     @staticmethod
@@ -153,7 +156,11 @@ class MaterialBuilder:
             self.entry, "NormalPower", 1.0)
         self.link(combine.outputs[0], normal.inputs["Color"])
         self.link(normal.outputs["Normal"], self.shader.inputs["Normal"])
-        if image_suffix(texture.image.name) == "NMO":
+        suffix = image_suffix(texture.image.name)
+        if suffix == "NTC":
+            self.transmittance = channels["Blue"]
+        # 나무줄기 셰이더는 NMO의 metalness를 무시한다 (Bohemia 문서).
+        elif suffix == "NMO" and self.entry["class"] != "MatPBRTreeTrunk":
             self.link(self.scaled(channels["Blue"], "MetalnessScale"),
                       self.shader.inputs["Metallic"])
 
@@ -176,7 +183,44 @@ class MaterialBuilder:
         return result
 
     def connect_opacity(self, texture):
-        self.link(self.split(texture)["Red"], self.shader.inputs["Alpha"])
+        alpha = self.split(texture)["Red"]
+        if self.is_cutout():
+            alpha = self.math("GREATER_THAN", alpha,
+                              number(self.entry, "AlphaTest", 0.5))
+        self.link(alpha, self.shader.inputs["Alpha"])
+
+    def is_cutout(self):
+        """잎처럼 반투명 없이 잘라내는 머티리얼인지 확인한다."""
+        return "Glass" not in self.entry["class"] and (
+            "Tree" in self.entry["class"]
+            or "AlphaTest" in self.entry["values"])
+
+    def add_translucency(self):
+        """잎을 통과하는 빛을 더한다. 없으면 그늘진 잎이 너무 어둡다."""
+        nodes = self.tree.nodes
+        output = next(n for n in nodes if n.type == "OUTPUT_MATERIAL")
+        leaf = nodes.new("ShaderNodeBsdfTranslucent")
+        base = self.shader.inputs["Base Color"]
+        if base.is_linked:
+            self.link(base.links[0].from_socket, leaf.inputs["Color"])
+        light = nodes.new("ShaderNodeMixShader")
+        # 투과율이 1이어도 절반은 표면에서 반사되는 것으로 본다.
+        self.link(self.math("MULTIPLY", self.transmittance, 0.5),
+                  light.inputs[0])
+        self.link(self.shader.outputs[0], light.inputs[1])
+        self.link(leaf.outputs[0], light.inputs[2])
+
+        # 투과광에도 같은 투명도를 적용해야 잎 카드의 빈 곳이 보이지 않는다.
+        cut = nodes.new("ShaderNodeMixShader")
+        cut.inputs[0].default_value = 1.0
+        alpha = self.shader.inputs["Alpha"]
+        if alpha.is_linked:
+            self.link(alpha.links[0].from_socket, cut.inputs[0])
+            self.tree.links.remove(alpha.links[0])
+        self.link(nodes.new("ShaderNodeBsdfTransparent").outputs[0],
+                  cut.inputs[1])
+        self.link(light.outputs[0], cut.inputs[2])
+        self.link(cut.outputs[0], output.inputs["Surface"])
 
     def connect_emission(self, texture):
         self.link(texture.outputs["Color"],
@@ -189,12 +233,10 @@ class MaterialBuilder:
             self.shader.inputs["Base Color"].default_value = tint
         if "Glass" in self.entry["class"]:
             self.shader.inputs["Transmission Weight"].default_value = 1.0
-        self.material.use_backface_culling = (
-            self.entry["values"].get("Cull", [""])[0].lower() != "none")
 
 
 def image_suffix(name):
-    stem = re.sub(r"(\.dds)?(\.\d+)?$", "", name, flags=re.IGNORECASE)
+    stem = re.sub(r"(\.(dds|png))?(\.\d+)?$", "", name, flags=re.IGNORECASE)
     return stem.rpartition("_")[2].upper()
 
 
@@ -331,6 +373,12 @@ def main():
         rows.append({"name": obj.name, "vertices": lod["vertices"],
                      "triangles": lod["triangles"]})
 
+    # 기본값인 Solid 모드에서는 텍스처가 보이지 않는다.
+    for screen in bpy.data.screens:
+        for area in screen.areas:
+            if area.type == "VIEW_3D":
+                area.spaces.active.shading.type = "MATERIAL"
+
     bpy.ops.wm.save_as_mainfile(filepath=output, check_existing=False)
     print("\nENBL_RESULT:" + json.dumps({
         "lods": rows, "bones": bone_names, "morphs": header["morphs"],
@@ -340,4 +388,5 @@ def main():
     }), flush=True)
 
 
-main()
+if __name__ == "__main__":
+    main()
