@@ -1,4 +1,5 @@
 #include "app/core_app.hpp"
+#include "enfusion/anm_reader.hpp"
 #include "enfusion/edds_converter.hpp"
 #include "enfusion/terrain_reader.hpp"
 #include "enfusion/text_parser.hpp"
@@ -30,6 +31,11 @@ int CoreApp::run(const std::vector<std::string>& arguments)
         convertXob();
         return 0;
     }
+    if (arguments.size() == 1 && arguments[0] == "anm")
+    {
+        convertAnm();
+        return 0;
+    }
     if (arguments.size() == 1 && arguments[0] == "edds")
     {
         convertEdds(0);
@@ -55,7 +61,7 @@ int CoreApp::run(const std::vector<std::string>& arguments)
         callWorkbench(arguments[1]);
         return 0;
     }
-    std::cerr << "usage: enbl_core scan | parse | xob | edds [MAX_SIZE] | terr | ttile | wb-call PORT (input: stdin)\n";
+    std::cerr << "usage: enbl_core scan | parse | xob | anm | edds [MAX_SIZE] | terr | ttile | wb-call PORT (input: stdin)\n";
     return 2;
 }
 
@@ -95,6 +101,13 @@ void CoreApp::convertXob()
     XobReader reader;
     const XobPackage package;
     std::cout << package.build(reader.read(source));
+}
+
+void CoreApp::convertAnm()
+{
+    const std::string source = readInput();
+    const AnmReader reader;
+    std::cout << reader.toPackage(reader.read(source));
 }
 
 void CoreApp::convertEdds(std::uint32_t maxSize)

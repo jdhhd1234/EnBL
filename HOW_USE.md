@@ -93,6 +93,7 @@ enbl list helmet --json                  # JSON으로 출력
 | `.edds` | `enfusion` | `texture` |
 | `.blend` | `blender` | `scene` |
 | `.fbx`, `.glb`, `.gltf` | `exchange` | `model` |
+| `.anm`, `.asi`, `.aw` | `enfusion` | `animation` |
 
 ### 내용 보기: `info`
 
@@ -102,10 +103,10 @@ enbl info "경로\Box.blend"
 enbl info "경로\Box.et" --json
 ```
 
-- **`.et`, `.emat`, `.conf`, `.layer`, `.ent`**: 내용을 트리로 보여주고, 참조하는 에셋의 실제 위치를 찾아줍니다.
+- **`.et`, `.emat`, `.conf`, `.layer`, `.ent`, `.asi`, `.aw`**: 내용을 트리로 보여주고, 참조하는 에셋의 실제 위치를 찾아줍니다.
 - **`.blend`**: 오브젝트, 정점과 삼각형 수, 머티리얼, 텍스처, FBX 경고를 보여줍니다. Blender를 뒤에서 실행하므로 몇 초 걸립니다.
 - **`.xob`**: `import`로 `.blend`를 만들어 확인합니다.
-- **`.edds`, `.fbx`, `.glb`, `.gltf`, `.pak` 안의 파일**: 아직 `info`로 볼 수 없습니다.
+- **`.edds`, `.anm`, `.fbx`, `.glb`, `.gltf`, `.pak` 안의 파일**: 아직 `info`로 볼 수 없습니다.
 
 참조 옆에 `등록한 폴더에 없음`이 나오면 게임 기본 에셋이거나, 그 파일이 있는 폴더를 등록하지 않은 것입니다.
 
@@ -133,8 +134,60 @@ enbl import Zsh5.xob Helmet.blend --force                # 덮어쓰기
 - **텍스처나 머티리얼을 찾을 수 없다는 경고**: 그 파일이 든 폴더를 `add`로 등록한 뒤 다시 실행합니다. 모드는 게임 기본 에셋을 자주 참조하므로, 이때는 게임의 `Arma Reforger\addons` 폴더를 등록합니다. 경고가 있어도 나머지는 변환됩니다.
 - **머티리얼은 근사치입니다.** `MatPBRMulti`처럼 여러 층을 섞는 머티리얼은 첫 텍스처만 연결합니다. 나머지 텍스처는 Shader Editor에 연결되지 않은 노드로 남깁니다. AO도 연결하지 않습니다.
 - **나무와 풀**: 계절이나 위치에 따라 잎 색을 바꾸는 텍스처(`WorldColorizeMap` 등)는 연결하지 않으므로 게임과 색이 조금 다를 수 있습니다.
-- **가져오지 않는 것**: 충돌체, 포털, 볼륨, 애니메이션(`.anm`).
+- **가져오지 않는 것**: 충돌체, 포털, 볼륨.
 - 게임이나 다른 사람의 모드에서 가져온 에셋을 배포하려면 해당 라이선스를 먼저 확인하세요.
+
+### 건물, 차량, 캐릭터, 무기를 통째로: `import` + `.et`
+
+프리팹(`.et`)을 주면 문, 창문, 가구, 바퀴, 옷, 손에 든 무기까지 게임에서 조립된 모습으로 가져옵니다.
+
+```powershell
+enbl import "PrefabLibrary/.../FarmHouse_E_1L01.et" House.blend   # 이름이 겹치면 긴 경로로
+enbl import M151A2.et Car.blend
+enbl import Character_US_AR.et Soldier.blend --anim p_hvy_erc_run_F.anm
+```
+
+준비물은 `map`과 같습니다(Arma Reforger Tools, 등록한 게임 `addons` 폴더). 별도의 Workbench를 화면 밖에서 10초쯤 실행하며, 열어 둔 Workbench는 건드리지 않습니다.
+
+- **부품 계층**: 부품마다 오브젝트가 따로 있고 부모에 붙어 있습니다. 문, 바퀴, 탄창을 하나씩 움직일 수 있습니다.
+- **골격**: 옷과 머리는 몸의 Armature 하나로 함께 움직입니다. 무기는 손 뼈에 붙습니다.
+- 텍스처는 최대 2048이며 `.blend` 안에 저장됩니다. LOD0만 가져옵니다.
+- 주머니나 가방 속 물건, 다쳤을 때만 보이는 상처 면은 뺍니다.
+
+| 예 | 부품 | 걸린 시간 |
+|---|---|---|
+| 농가 (가구 포함) | 217 | 25초, 160MB |
+| 병사 (옷, 무기) + 달리기 | 22 | 22초, 140MB |
+| AK74 + 무기 애니메이션 12개 | 3 | 16초 |
+
+아직 가져오지 않는 것: 조명, 데칼, 파티클, 소리.
+
+### 애니메이션: `--anim`
+
+`.xob`와 `.et` 모두에 쓸 수 있고, 여러 개를 이어 적을 수 있습니다.
+
+```powershell
+enbl list idle --kind animation                                    # 애니메이션 찾기
+enbl import AnimTestChar_USSR_01.xob Char.blend --anim p_hvy_erc_run_F.anm
+enbl import Rifle_AK74.et AK.blend --anim ak74_weapon.asi          # 세트를 통째로
+```
+
+| 입력 | 결과 |
+|---|---|
+| `.anm` | Action 하나 |
+| `.asi` (애니메이션 세트) | 세트가 쓰는 모든 `.anm`. 세트 안의 이름(`Reload.Erc.Fire`)은 Action의 `enfusion_lines`에 남김 |
+| `.aw` (작업 공간) | 작업 공간이 쓰는 모든 세트 |
+
+- 클립마다 뼈가 가장 많이 겹치는 Armature에 연결합니다. 맞는 뼈가 없는 클립은 경고하고 뺍니다. 예를 들어 무기만 가져오면서 `.aw`를 주면 사람 동작은 빠집니다.
+- 첫 클립이 바로 재생됩니다. 다른 클립은 Dope Sheet > Action Editor에서 고릅니다.
+- **클립을 바꾸기 전에** Pose Mode에서 `A`, `Alt+G`, `Alt+R`, `Alt+S`로 자세를 비웁니다. 새 클립에 없는 뼈에는 이전 자세가 남기 때문입니다.
+- **가산(additive) 클립**은 `enfusion_additive`가 `True`입니다. 혼자 쓰는 동작이 아니므로, NLA에서 다른 동작 위에 Combine으로 겹칩니다.
+- 애니메이션이 없는 캐릭터는 기본 자세라서 무기가 손에서 떨어져 보입니다.
+
+아직 안 되는 것:
+
+- Blender에서 만든 애니메이션을 Enfusion으로 내보내기
+- 애니메이션 그래프(`.agr`, `.agf`)의 전환 규칙, IK, 절차적 애니메이션(`.siga`), 이벤트(발소리 등)
 
 ### 맵의 구역을 Blender로: `map`
 

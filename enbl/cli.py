@@ -5,10 +5,11 @@ import json
 import sys
 from pathlib import Path
 
-from enbl import (EnblError, assets, blender, core, library, region_import,
-                  xob_import)
+from enbl import (EnblError, assets, blender, core, library, prefab_import,
+                  region_import, xob_import)
 
-TEXT_ASSETS = {".et", ".emat", ".conf", ".layer", ".ent"}
+TEXT_ASSETS = {".et", ".emat", ".conf", ".layer", ".ent",
+               ".asi", ".aw"}
 
 
 def _print_json(value):
@@ -124,14 +125,34 @@ def _export(args):
 
 
 def _import(args):
-    info = xob_import.import_xob(args.asset, args.output, args.force)
-    for lod in info["lods"]:
-        print(f"{lod['name']}  정점 {lod['vertices']}, "
-              f"삼각형 {lod['triangles']}")
-    print(f"뼈 {len(info['bones'])}개, 머티리얼 {len(info['materials'])}개, "
-          f"텍스처 {len(info['images'])}개, morph {len(info['morphs'])}개")
+    if args.asset.lower().endswith(".et"):
+        info = prefab_import.import_prefab(
+            args.asset, args.output, args.force, args.anim)
+        print(f"부품 {info['parts']}개, 모델 종류 {info['meshes']}개, "
+              f"뼈 {info['bones']}개, 머티리얼 {len(info['materials'])}개, "
+              f"텍스처 {len(info['images'])}개")
+        _print_skipped(info)
+    else:
+        info = xob_import.import_xob(
+            args.asset, args.output, args.force, args.anim)
+        for lod in info["lods"]:
+            print(f"{lod['name']}  정점 {lod['vertices']}, "
+                  f"삼각형 {lod['triangles']}")
+        print(f"뼈 {len(info['bones'])}개, "
+              f"머티리얼 {len(info['materials'])}개, "
+              f"텍스처 {len(info['images'])}개, morph {len(info['morphs'])}개")
+    for clip in info["clips"]:
+        print(f"{clip['name']}  {clip['frames']}프레임, 뼈 {clip['bones']}개 "
+              f"-> {clip['armature']}")
     _print_warnings(info)
     print(f"완료: {Path(args.output).resolve()}")
+
+
+def _print_skipped(info):
+    if info["skipped"]:
+        skipped = ", ".join(f"{name} {count}개" for name, count
+                            in info["skipped"].most_common())
+        print(f"가져오지 않은 것: {skipped}")
 
 
 def _map(args):
@@ -142,10 +163,7 @@ def _map(args):
         print(f"{name}  {count}개")
     print(f"모델 종류 {info['meshes']}개, 머티리얼 {info['materials']}개, "
           f"텍스처 {info['images']}개")
-    if info["skipped"]:
-        skipped = ", ".join(f"{name} {count}개" for name, count
-                            in info["skipped"].most_common())
-        print(f"가져오지 않은 것: {skipped}")
+    _print_skipped(info)
     _print_warnings(info)
     print(f"완료: {Path(args.output).resolve()}\n텍스처: {info['textures']}")
 
@@ -185,7 +203,7 @@ def _build_parser():
     )
     listing.add_argument("--kind", choices=[
         "prefab", "material", "config", "layer", "world", "model",
-        "texture", "scene",
+        "texture", "scene", "animation",
     ])
     listing.add_argument("--json", action="store_true")
     listing.set_defaults(run=_list)
@@ -202,9 +220,12 @@ def _build_parser():
     export.set_defaults(run=_export)
 
     importer = commands.add_parser(
-        "import", help=".xob를 텍스처, 골격과 함께 .blend로 변환")
-    importer.add_argument("asset", help=".xob 경로 또는 경로의 끝부분")
+        "import", help=".xob나 .et를 텍스처, 골격과 함께 .blend로 변환")
+    importer.add_argument("asset", help=".xob, .et 경로 또는 경로의 끝부분")
     importer.add_argument("output", help="저장할 .blend")
+    importer.add_argument(
+        "--anim", nargs="+", default=[], metavar="ANIM",
+        help="함께 넣을 애니메이션: .anm, 또는 세트 .asi, .aw")
     importer.add_argument("--force", action="store_true", help="덮어쓰기")
     importer.set_defaults(run=_import)
 

@@ -79,12 +79,24 @@ def _script_errors(profile):
 
 def export_region(world, addon_folders, center, size):
     """구역의 기록을 돌려준다. world는 게임 안의 경로나 .ent 파일 경로다."""
+    return _run("EnBL_RegionExportPlugin", world, addon_folders, {
+        "World": "", "X": center[0], "Z": center[1], "Size": size})
+
+
+def export_prefab(prefab, addon_folders):
+    """프리팹과 자식 엔티티의 기록을 돌려준다. 부모가 자식보다 먼저 온다."""
+    return _run("EnBL_PrefabExportPlugin", prefab, addon_folders,
+                {"Prefab": ""})
+
+
+def _run(plugin, source, addon_folders, options):
+    """플러그인을 실행한다. 값이 빈 옵션에는 게임 안의 경로를 넣는다."""
     executable = find_workbench()
-    project = _find_project(world) if Path(world).is_file() else None
+    project = _find_project(source) if Path(source).is_file() else None
     folders = [str(folder) for folder in addon_folders]
     if project:
         folders.append(str(project[0].parent))
-        world = Path(world).relative_to(project[0]).as_posix()
+        source = Path(source).relative_to(project[0]).as_posix()
 
     with tempfile.TemporaryDirectory(
             prefix="enbl-wb-", ignore_cleanup_errors=True) as temporary:
@@ -102,9 +114,9 @@ def export_region(world, addon_folders, center, size):
             "-addonsDir", ",".join(dict.fromkeys(folders)),
             "-noThrow", "-noSound", "-noBackend", "-disableCrashReporter",
             "-noFocus", "-window", "-posX", "-4000", "-posY", "0",
-            "-wbModule=ResourceManager", "-plugin=EnBL_RegionExportPlugin",
-            f"-enblWorld={world}", f"-enblX={center[0]}",
-            f"-enblZ={center[1]}", f"-enblSize={size}",
+            "-wbModule=ResourceManager", f"-plugin={plugin}",
+            *(f"-enbl{name}={source if value == '' else value}"
+              for name, value in options.items()),
         ]
         process = subprocess.Popen(
             command, cwd=executable.parent, stdin=subprocess.DEVNULL,

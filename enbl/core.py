@@ -52,6 +52,11 @@ def read_xob(content, name):
     return _run_on(name, "xob", content)
 
 
+def read_anm(content, name):
+    """JSON 한 줄과 key 배열로 된 애니메이션을 돌려준다."""
+    return _run_on(name, "anm", content)
+
+
 def edds_to_dds(content, max_size=0):
     """max_size가 0이 아니면 그보다 크지 않은 mipmap을 고른다."""
     return _run(["edds", str(max_size)], content)

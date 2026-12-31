@@ -499,6 +499,12 @@ def build_water(manifest, terrain, collection):
     return len(surfaces)
 
 
+def read_package(package):
+    with open(package["file"], "rb") as file:
+        header = json.loads(file.readline())
+        return header, read_lods(file.read(), header)
+
+
 class ModelLibrary:
     """모델과 머티리얼 조합마다 메시 하나를 만들어 함께 쓴다."""
 
@@ -527,9 +533,7 @@ class ModelLibrary:
                 mesh.materials[i] = material
             return mesh
         package = self.packages[model]
-        with open(package["file"], "rb") as file:
-            header = json.loads(file.readline())
-            lods = read_lods(file.read(), header)
+        _, lods = read_package(package)
         mesh = build_mesh_data(package["name"], lods[0], materials)
         self.loaded[model] = mesh
         return mesh

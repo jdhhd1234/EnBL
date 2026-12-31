@@ -15,6 +15,7 @@ private:
     void scan();
     void parse();
     void convertXob();
+    void convertAnm();
     void convertEdds(std::uint32_t maxSize);
     void readTerrain();
     void readTerrainTile();

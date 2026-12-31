@@ -11,6 +11,7 @@ add_executable(enbl_core
     core/src/app/core_app.cpp
     core/src/binary/binary_reader.cpp
     core/src/binary/lz4_chain.cpp
+    core/src/enfusion/anm_reader.cpp
     core/src/enfusion/edds_converter.cpp
     core/src/enfusion/pak_reader.cpp
     core/src/enfusion/rdb_reader.cpp

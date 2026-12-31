@@ -34,10 +34,17 @@ def used_materials(package):
     return set(memoryview(data)[start:end].cast("I"))
 
 
-def _inner_path(asset):
+def inner_path(asset):
     if "pak" in asset:
         return asset["path"][len(asset["pak"]) + 1:]
     return asset["path"]
+
+
+def game_folders(index):
+    """Workbench가 애드온을 찾을 폴더. 게임 폴더가 먼저 온다."""
+    game = [Path(a["pak"]).parent.parent for a in index.assets
+            if "pak" in a and a["path"].lower().endswith(".terr")]
+    return list(dict.fromkeys(game + index.addon_folders()))
 
 
 class RegionBuilder:
@@ -65,21 +72,9 @@ class RegionBuilder:
         surfaces = groups["surfaces"][0]["materials"]
         terrain = self.read_terrain(
             groups["terrain"][0], groups["heights"], surfaces)
-        wanted = {}
-        for package in packages.values():
-            for i in package["used"]:
-                wanted.setdefault(
-                    package["materials"][i]["path"], package["path"])
-        others = [
-            model["materials"][package["materials"][i]["name"]]
-            for model in models if (package := packages.get(model["model"]))
-            for i in package["used"]
-            if package["materials"][i]["name"] in model["materials"]]
-        others += [item["material"] for item in roads + cables + lakes]
+        others = [item["material"] for item in roads + cables + lakes]
         others += [surfaces[i] for i in terrain["surfaces"]]
-        for reference in others:
-            wanted.setdefault(reference, self.world)
-        wanted.pop("", None)
+        wanted = self.find_materials(packages, models, others)
 
         return {
             "name": PurePosixPath(self.world).stem,
@@ -89,6 +84,23 @@ class RegionBuilder:
             "roads": roads, "cables": cables, "lakes": lakes,
             "terrain": {**terrain, "materials": surfaces},
         }
+
+    def find_materials(self, packages, models, others=()):
+        """필요한 머티리얼마다 참조를 찾을 기준이 되는 에셋을 돌려준다."""
+        wanted = {}
+        for package in packages.values():
+            for i in package["used"]:
+                wanted.setdefault(
+                    package["materials"][i]["path"], package["path"])
+        changed = [
+            model["materials"][package["materials"][i]["name"]]
+            for model in models if (package := packages.get(model["model"]))
+            for i in package["used"]
+            if package["materials"][i]["name"] in model["materials"]]
+        for reference in [*changed, *others]:
+            wanted.setdefault(reference, self.world)
+        wanted.pop("", None)
+        return wanted
 
     def read_models(self, references):
         def read(item):
@@ -151,7 +163,7 @@ class RegionBuilder:
 
     def extract_texture(self, asset):
         # 이름이 같은 텍스처가 섞이지 않게 경로마다 다른 폴더에 둔다.
-        name = f"{zlib.crc32(_inner_path(asset).lower().encode()):08x}"
+        name = f"{zlib.crc32(inner_path(asset).lower().encode()):08x}"
         target = self.textures / name / (
             PurePosixPath(asset["path"]).stem + ".dds")
         try:
@@ -243,11 +255,8 @@ def import_region(name, center, size, output, force=False, texture_size=1024,
     with blender.safe_output(output, force) as temporary, \
             tempfile.TemporaryDirectory(prefix="enbl-") as folder:
         report("1/3 Workbench에서 구역 읽는 중...")
-        path = _inner_path(world)
-        game = [Path(a["pak"]).parent.parent for a in index.assets
-                if "pak" in a and a["path"].lower().endswith(".terr")]
         records = workbench_job.export_region(
-            path, dict.fromkeys(game + index.addon_folders()), center, size)
+            inner_path(world), game_folders(index), center, size)
 
         report("2/3 모델과 텍스처 변환 중...")
         textures = output.with_name(output.stem + "_textures")

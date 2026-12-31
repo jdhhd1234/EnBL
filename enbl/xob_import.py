@@ -6,9 +6,18 @@ import tempfile
 from pathlib import Path, PurePosixPath
 
 from enbl import EnblError, assets, blender, core
+from enbl.anim_import import load_clips
 
 TEXTURE_REFERENCE = re.compile(r"\{[0-9A-Fa-f]{16}\}.*\.edds", re.IGNORECASE)
 MAX_INHERITANCE = 32
+
+
+def _parse_material(content, name):
+    try:
+        return core.parse_text(content, name)
+    except EnblError:
+        # 게임에도 마지막 괄호가 빠진 .emat이 있고, 엔진은 그대로 읽는다.
+        return core.parse_text(content + b"\n}", name)
 
 
 def load_material(index, reference, origin, warnings):
@@ -20,7 +29,11 @@ def load_material(index, reference, origin, warnings):
             warnings.append(f"머티리얼을 찾을 수 없음: {reference}")
             return material
         origin = asset["path"]
-        nodes = core.parse_text(assets.read(asset), origin)
+        try:
+            nodes = _parse_material(assets.read(asset), origin)
+        except EnblError as error:
+            warnings.append(f"머티리얼을 읽을 수 없음: {error}")
+            return material
         if not nodes:
             warnings.append(f"빈 머티리얼: {origin}")
             return material
@@ -95,7 +108,7 @@ def _prepare_materials(index, model, origin, folder, warnings):
     return materials
 
 
-def import_xob(name, output, force=False):
+def import_xob(name, output, force=False, clips=()):
     """모델을 .blend로 저장하고 결과 정보를 돌려준다."""
     output = Path(output).resolve()
     if output.suffix.lower() != ".blend":
@@ -124,6 +137,7 @@ def import_xob(name, output, force=False):
             "source": asset["path"],
             "model": str(folder / "model.bin"),
             "materials": materials,
+            "clips": load_clips(index, clips, folder, warnings),
         }), encoding="utf-8")
         info = blender.build_scene(manifest, temporary)
     info["warnings"] = list(dict.fromkeys(warnings + info["warnings"]))

@@ -42,20 +42,13 @@ class EnBL_RegionExportPlugin : WorkbenchPlugin
 		if (!m_File)
 			return false;
 
-		Workbench.OpenModule(WorldEditor);
-		WorldEditor worldEditor = Workbench.GetModule(WorldEditor);
-		if (!worldEditor || !worldEditor.SetOpenedResource(worldPath))
+		if (!OpenWorld(worldPath))
 			return Fail("cannot open world " + worldPath);
 
-		Sleep(1000);
-		m_API = worldEditor.GetApi();
-		if (!m_API || !m_API.GetWorld())
-			return Fail("world is not loaded");
-
-		m_World = m_API.GetWorld();
 		m_vCenter = Vector(centerX.ToFloat(), 0, centerZ.ToFloat());
 
 		vector terrainMin, terrainMax;
+		WorldEditor worldEditor = Workbench.GetModule(WorldEditor);
 		if (!worldEditor.GetTerrainBounds(terrainMin, terrainMax))
 			return Fail("world has no terrain");
 
@@ -74,6 +67,23 @@ class EnBL_RegionExportPlugin : WorkbenchPlugin
 		m_File.WriteLine("{\"type\":\"end\"}");
 		m_File.Close();
 		return true;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected bool OpenWorld(string path)
+	{
+		Workbench.OpenModule(WorldEditor);
+		WorldEditor worldEditor = Workbench.GetModule(WorldEditor);
+		if (!worldEditor || !worldEditor.SetOpenedResource(path))
+			return false;
+
+		Sleep(1000);
+		m_API = worldEditor.GetApi();
+		if (!m_API)
+			return false;
+
+		m_World = m_API.GetWorld();
+		return m_World != null;
 	}
 
 	//------------------------------------------------------------------------------------------------

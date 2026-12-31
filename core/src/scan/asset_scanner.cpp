@@ -147,13 +147,16 @@ void AssetScanner::addWarning(const std::filesystem::path& path, const std::stri
 
 bool AssetScanner::findType(const std::filesystem::path& path, AssetRecord& record) const
 {
-    static constexpr std::array<AssetType, 13> types = {{
+    static constexpr std::array<AssetType, 16> types = {{
         { ".et", "enfusion", "prefab", true },
         { ".emat", "enfusion", "material", true },
         { ".conf", "enfusion", "config", true },
         { ".layer", "enfusion", "layer", true },
         { ".ent", "enfusion", "world", true },
         { ".xob", "enfusion", "model", false },
+        { ".anm", "enfusion", "animation", false },
+        { ".asi", "enfusion", "animation", true },
+        { ".aw", "enfusion", "animation", true },
         { ".edds", "enfusion", "texture", false },
         { ".terr", "enfusion", "terrain", false },
         { ".ttile", "enfusion", "terrain", false },

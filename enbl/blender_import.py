@@ -13,6 +13,7 @@ from mathutils import Matrix, Quaternion, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from enbl.blender_anim import add_clips  # noqa: E402
 from enbl.blender_layers import LayerMixer, uv_mapping  # noqa: E402
 
 # 텍스처 이름의 접미사가 채널 배치를 정한다 (Bohemia "Textures" 문서).
@@ -137,10 +138,22 @@ class MaterialBuilder:
             return None
         return uv_mapping(self.tree, transform, "UVMap_0")
 
-    @staticmethod
-    def find_role(item):
+    def is_blended(self):
+        return self.entry["values"].get("BlendMode") == ["AlphaBlend"]
+
+    def is_opaque(self):
+        """OpacityMap이 있어도 투명하지 않은 머티리얼인지 확인한다.
+
+        얼굴과 모자의 OpacityMap은 카메라가 가까울 때만 쓰는 점무늬다.
+        """
+        values = self.entry["values"]
+        return (self.entry["class"] in ("MatPBRBasic", "MatPBRSkinProfile")
+                and "AlphaTest" not in values
+                and values.get("BlendMode", ["None"]) == ["None"])
+
+    def find_role(self, item):
         if item["slot"] == "OpacityMap":
-            return "opacity"
+            return None if self.is_opaque() else "opacity"
         if item["slot"].startswith("Emissive"):
             return "emission"
         suffix = image_suffix(item["file"])
@@ -216,12 +229,15 @@ class MaterialBuilder:
         if self.is_cutout():
             alpha = self.math("GREATER_THAN", alpha,
                               number(self.entry, "AlphaTest", 0.5))
+        elif self.is_blended():
+            alpha = self.scaled(alpha, "AlphaMul")
         self.link(alpha, self.shader.inputs["Alpha"])
 
     def is_cutout(self):
         """잎처럼 반투명 없이 잘라내는 머티리얼인지 확인한다."""
         # 도로 가장자리는 땅과 부드럽게 섞인다.
-        if "Glass" in self.entry["class"] or "Road" in self.entry["class"]:
+        if ("Glass" in self.entry["class"] or "Road" in self.entry["class"]
+                or self.is_blended()):
             return False
         return ("Tree" in self.entry["class"]
                 or "AlphaTest" in self.entry["values"])
@@ -262,6 +278,9 @@ class MaterialBuilder:
         tint = color(self.entry, "Color")
         if tint and "color" not in used:
             self.shader.inputs["Base Color"].default_value = tint
+        if self.is_blended() and not self.shader.inputs["Alpha"].is_linked:
+            self.shader.inputs["Alpha"].default_value = min(
+                number(self.entry, "AlphaMul", 1.0), 1.0)
         if "Glass" in self.entry["class"]:
             self.shader.inputs["Transmission Weight"].default_value = 1.0
 
@@ -299,6 +318,11 @@ def load_image(path, pack=True):
     return image
 
 
+def bone_rotation(bone):
+    x, y, z, w = bone["rotation"]
+    return Quaternion((w, x, y, z))
+
+
 def build_armature(name, bones, collection):
     armature = bpy.data.armatures.new(name)
     obj = bpy.data.objects.new(name, armature)
@@ -311,9 +335,8 @@ def build_armature(name, bones, collection):
     def world_matrix(index):
         if index not in world:
             bone = bones[index]
-            x, y, z, w = bone["rotation"]
-            matrix = (Matrix.Translation(bone["translation"])
-                      @ Quaternion((w, x, y, z)).to_matrix().to_4x4())
+            matrix = Matrix.LocRotScale(
+                bone["translation"], bone_rotation(bone), None)
             if bone["parent"] >= 0:
                 matrix = world_matrix(bone["parent"]) @ matrix
             world[index] = matrix
@@ -337,11 +360,26 @@ def build_armature(name, bones, collection):
     return obj, names
 
 
+def healthy_triangles(lod, materials):
+    """캐릭터가 다쳤을 때만 보이는 면을 뺀 삼각형을 고른다.
+
+    멀쩡한 면과 똑같은 자리에 겹쳐 있어서 투명하게 만들어도 그림이 깨진다.
+    """
+    paths = [m["enfusion_material"] if m else "" for m in materials]
+    wounds = {i for i, path in enumerate(paths)
+              if "Assets/Characters/" in path and "_wound" in path.lower()}
+    if wounds:
+        # 눈썹처럼 머티리얼이 같은 면도 부상용으로 한 벌 더 있다.
+        wounds |= {i for i, path in enumerate(paths) if path in paths[:i]}
+    return ~np.isin(lod["triangle_materials"].ravel(), list(wounds))
+
+
 def build_mesh_data(name, lod, materials):
     mesh = bpy.data.meshes.new(name)
     # 같은 정점을 두 번 쓰는 삼각형은 넓이가 없고, 노멀을 넣을 때 Blender가 죽는다.
     indices = lod["indices"]
     valid = (indices != np.roll(indices, 1, axis=1)).all(axis=1)
+    valid &= healthy_triangles(lod, materials)
     indices = indices[valid]
     mesh.from_pydata(lod["positions"].tolist(), [], indices.tolist())
     for material in materials:
@@ -392,6 +430,14 @@ def add_skin(obj, lod, armature, bone_names):
     modifier.object = armature
 
 
+def show_materials():
+    """기본값인 Solid 모드에서는 텍스처가 보이지 않아 보기 방식을 바꾼다."""
+    for screen in bpy.data.screens:
+        for area in screen.areas:
+            if area.type == "VIEW_3D":
+                area.spaces.active.shading.type = "MATERIAL"
+
+
 def main():
     manifest_path, output = sys.argv[sys.argv.index("--") + 1:]
     with open(manifest_path, encoding="utf-8") as file:
@@ -426,18 +472,15 @@ def main():
         rows.append({"name": obj.name, "vertices": lod["vertices"],
                      "triangles": lod["triangles"]})
 
-    # 기본값인 Solid 모드에서는 텍스처가 보이지 않는다.
-    for screen in bpy.data.screens:
-        for area in screen.areas:
-            if area.type == "VIEW_3D":
-                area.spaces.active.shading.type = "MATERIAL"
-
+    clips, warnings = add_clips(
+        manifest["clips"], [armature] if armature else [])
+    show_materials()
     bpy.ops.wm.save_as_mainfile(filepath=output, check_existing=False)
     print("\nENBL_RESULT:" + json.dumps({
         "lods": rows, "bones": bone_names, "morphs": header["morphs"],
         "materials": [m.name for m in materials],
         "images": [i.name for i in bpy.data.images if i.packed_file],
-        "warnings": [],
+        "clips": clips, "warnings": warnings,
     }), flush=True)
 
 
